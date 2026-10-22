@@ -1,0 +1,342 @@
+package MrMichalski.yt2local.engine;
+
+import android.content.Context;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import androidx.annotation.Nullable;
+
+import MrMichalski.yt2local.model.FileNames;
+import MrMichalski.yt2local.model.Playlist;
+import MrMichalski.yt2local.model.Track;
+import MrMichalski.yt2local.model.TrackState;
+import MrMichalski.yt2local.store.PlaylistStore;
+import MrMichalski.yt2local.store.Timestamps;
+
+import com.yausername.youtubedl_android.YoutubeDL;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class DownloadManager {
+
+    private static final String TAG = "DownloadManager";
+    private static final long FLUSH_INTERVAL_SEC = 5;
+
+    private static volatile DownloadManager instance;
+
+    private final Context appContext;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+
+    private final ThreadPoolExecutor workers;
+    private final ScheduledExecutorService writer =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "playlist-writer");
+                t.setDaemon(true);
+                return t;
+            });
+
+    private final Map<String, Session> sessions = new LinkedHashMap<>();
+    private final AtomicInteger queued = new AtomicInteger();
+    private final AtomicInteger active = new AtomicInteger();
+
+    public interface Listener {
+        void onTrackProgress(String folderUri, String videoId, float percent, long etaSeconds);
+
+        void onTrackFinished(String folderUri, String videoId, TrackState state,
+                             @Nullable String error);
+
+        void onQueueChanged(int remaining, int active);
+    }
+
+    private static final class Session {
+        final Playlist playlist;
+        boolean dirty;
+
+        Session(Playlist playlist) {
+            this.playlist = playlist;
+        }
+    }
+
+    private DownloadManager(Context ctx) {
+        this.appContext = ctx.getApplicationContext();
+        int n = Settings.parallelism(appContext);
+        this.workers = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(), r -> {
+            Thread t = new Thread(r, "yt-dl-worker");
+            t.setDaemon(true);
+            return t;
+        });
+        this.workers.allowCoreThreadTimeOut(true);
+        this.writer.scheduleWithFixedDelay(this::flushDirty,
+                FLUSH_INTERVAL_SEC, FLUSH_INTERVAL_SEC, TimeUnit.SECONDS);
+    }
+
+    public static DownloadManager get(Context ctx) {
+        DownloadManager local = instance;
+        if (local == null) {
+            synchronized (DownloadManager.class) {
+                local = instance;
+                if (local == null) {
+                    local = new DownloadManager(ctx);
+                    instance = local;
+                }
+            }
+        }
+        return local;
+    }
+
+    public void addListener(Listener l) {
+        listeners.add(l);
+    }
+
+    public void removeListener(Listener l) {
+        listeners.remove(l);
+    }
+
+    public void setParallelism(int n) {
+        n = Math.max(Settings.MIN_PARALLELISM, Math.min(Settings.MAX_PARALLELISM, n));
+        if (n > workers.getMaximumPoolSize()) {
+            workers.setMaximumPoolSize(n);
+            workers.setCorePoolSize(n);
+        } else {
+            workers.setCorePoolSize(n);
+            workers.setMaximumPoolSize(n);
+        }
+        Settings.setParallelism(appContext, n);
+    }
+
+    public int remaining() {
+        return queued.get();
+    }
+
+    public int activeCount() {
+        return active.get();
+    }
+
+    public boolean isBusy() {
+        return queued.get() > 0 || active.get() > 0;
+    }
+
+    public synchronized Playlist attach(Playlist playlist) {
+        Session existing = sessions.get(playlist.folderUri);
+        if (existing != null) return existing.playlist;
+        sessions.put(playlist.folderUri, new Session(playlist));
+        return playlist;
+    }
+
+    @Nullable
+    public synchronized Playlist attached(String folderUri) {
+        Session s = sessions.get(folderUri);
+        return s == null ? null : s.playlist;
+    }
+
+    public void enqueue(Playlist playlist, List<Track> tracks) {
+        Playlist shared = attach(playlist);
+        List<Track> toRun = new ArrayList<>(tracks.size());
+        synchronized (shared) {
+            for (Track requested : tracks) {
+                Track t = shared.findByVideoId(requested.videoId);
+                if (t == null || t.state == TrackState.DOWNLOADING || t.isDownloaded()) continue;
+                if (t.url == null) continue;
+                t.state = TrackState.DOWNLOADING;
+                t.error = null;
+                toRun.add(t);
+            }
+        }
+        if (toRun.isEmpty()) return;
+
+        queued.addAndGet(toRun.size());
+        notifyQueue();
+        for (Track t : toRun) {
+            workers.execute(() -> runOne(shared, t));
+        }
+    }
+
+    public void cancelAll() {
+        workers.getQueue().clear();
+        queued.set(0);
+        synchronized (this) {
+            for (Session s : sessions.values()) {
+                synchronized (s.playlist) {
+                    for (Track t : s.playlist.tracks) {
+                        if (t.state == TrackState.DOWNLOADING) {
+                            Ytdlp.cancel(processId(s.playlist, t));
+                            t.state = TrackState.PENDING;
+                            s.dirty = true;
+                        }
+                    }
+                }
+            }
+        }
+        notifyQueue();
+        writer.execute(this::flushDirty);
+    }
+
+    private void runOne(Playlist playlist, Track track) {
+        queued.decrementAndGet();
+        active.incrementAndGet();
+        notifyQueue();
+
+        String pid = processId(playlist, track);
+        File temp = new File(new File(appContext.getCacheDir(), "dl"), pid);
+        TrackState result = TrackState.FAILED;
+        String error = null;
+
+        try {
+            Ytdlp.ensureInit(appContext);
+
+            Ytdlp.Downloaded downloaded = Ytdlp.download(
+                    track.url, temp, pid, Settings.sleepRequests(appContext),
+                    (percent, eta, line) -> notifyProgress(playlist.folderUri, track.videoId,
+                            percent, eta));
+
+            String extension = FileNames.extensionOf(downloaded.file.getName(), "m4a");
+            String fileName;
+            synchronized (playlist) {
+                int position = playlist.tracks.indexOf(track);
+                fileName = track.fileNameFor(position >= 0 ? position : track.order, extension);
+            }
+
+            PlaylistStore.importAudio(appContext, playlist, downloaded.file, fileName);
+
+            synchronized (playlist) {
+                if (track.file != null && !track.file.equals(fileName)) {
+                    Track stale = new Track();
+                    stale.file = track.file;
+                    PlaylistStore.deleteAudio(appContext, playlist, stale);
+                }
+                track.file = fileName;
+                track.bytes = downloaded.file.length();
+                track.format = downloaded.formatId;
+                track.downloadedAt = Timestamps.now();
+                track.state = TrackState.DOWNLOADED;
+                track.error = null;
+            }
+            result = TrackState.DOWNLOADED;
+
+        } catch (YoutubeDL.CanceledException e) {
+            result = TrackState.PENDING;
+            error = null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            result = TrackState.PENDING;
+        } catch (Exception e) {
+            error = shortMessage(e);
+            Log.w(TAG, "download failed for " + track.videoId, e);
+        } finally {
+            synchronized (playlist) {
+                if (result != TrackState.DOWNLOADED) {
+                    track.state = result;
+                    track.error = error;
+                }
+            }
+            markDirty(playlist);
+            deleteRecursively(temp);
+            active.decrementAndGet();
+            notifyQueue();
+            notifyFinished(playlist.folderUri, track.videoId, result, error);
+            if (!isBusy()) {
+                writer.execute(this::flushDirty);
+            }
+        }
+    }
+
+    private static String processId(Playlist playlist, Track track) {
+        return Integer.toHexString(playlist.folderUri.hashCode()) + "-" + track.videoId;
+    }
+
+    private synchronized void markDirty(Playlist playlist) {
+        Session s = sessions.get(playlist.folderUri);
+        if (s != null) s.dirty = true;
+    }
+
+    private void flushDirty() {
+        List<Session> pending = new ArrayList<>();
+        synchronized (this) {
+            for (Session s : sessions.values()) {
+                if (s.dirty) {
+                    s.dirty = false;
+                    pending.add(s);
+                }
+            }
+        }
+        for (Session s : pending) {
+            try {
+                synchronized (s.playlist) {
+                    PlaylistStore.save(appContext, s.playlist);
+                }
+            } catch (Exception e) {
+                synchronized (this) {
+                    s.dirty = true;
+                }
+                Log.e(TAG, "could not save " + s.playlist.slug, e);
+            }
+        }
+    }
+
+    public void flushNow() {
+        writer.execute(this::flushDirty);
+    }
+
+    private void notifyProgress(String folderUri, String videoId, float percent, long eta) {
+        main.post(() -> {
+            for (Listener l : listeners) {
+                l.onTrackProgress(folderUri, videoId, percent, eta);
+            }
+        });
+    }
+
+    private void notifyFinished(String folderUri, String videoId, TrackState state, String error) {
+        main.post(() -> {
+            for (Listener l : listeners) {
+                l.onTrackFinished(folderUri, videoId, state, error);
+            }
+        });
+    }
+
+    private void notifyQueue() {
+        int r = queued.get();
+        int a = active.get();
+        main.post(() -> {
+            for (Listener l : listeners) {
+                l.onQueueChanged(r, a);
+            }
+        });
+    }
+
+    private static String shortMessage(Exception e) {
+        String msg = e.getMessage();
+        if (msg == null || msg.trim().isEmpty()) return e.getClass().getSimpleName();
+        for (String line : msg.split("\n")) {
+            String s = line.trim();
+            if (s.startsWith("ERROR:")) return s.substring(6).trim();
+        }
+        String first = msg.trim().split("\n")[0];
+        return first.length() > 300 ? first.substring(0, 300) + "..." : first;
+    }
+
+    private static void deleteRecursively(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                deleteRecursively(c);
+            }
+        }
+        f.delete();
+    }
+}

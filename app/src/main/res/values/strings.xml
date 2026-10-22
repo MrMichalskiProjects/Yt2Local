@@ -1,0 +1,73 @@
+<resources>
+    <string name="app_name">Yt2Local</string>
+
+    <string name="library_title">Playlists</string>
+    <string name="library_empty">No playlists yet.\n\nTap Add to download one from YouTube.</string>
+    <string name="add_playlist">Add playlist</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="playlist_progress">%1$d of %2$d downloaded</string>
+
+    <string name="add_title">Add playlist</string>
+    <string name="url_hint">YouTube playlist URL</string>
+    <string name="url_helper">A playlist link, or any video link that has a list in it</string>
+    <string name="choose_folder">Choose folder</string>
+    <string name="no_folder_chosen">No folder chosen</string>
+    <string name="save_to">Saving to %1$s</string>
+    <string name="fetch">Fetch playlist</string>
+    <string name="fetching">Fetching playlist…</string>
+    <string name="fetched_summary">%1$s — %2$d tracks</string>
+    <string name="fetched_unavailable">%1$d unavailable and skipped</string>
+    <string name="save_and_download">Save and download</string>
+    <string name="save_only">Save without downloading</string>
+    <string name="error_need_url">Enter a playlist URL first</string>
+    <string name="error_need_folder">Choose a folder first</string>
+
+    <string name="action_download_more">Add to playlist</string>
+    <string name="action_download_all">Download missing</string>
+    <string name="action_cancel_downloads">Cancel downloads</string>
+    <string name="action_delete_playlist">Delete playlist</string>
+    <string name="action_open_source">Open on YouTube</string>
+    <string name="queue_status">%1$d downloading, %2$d queued</string>
+    <string name="track_pending">Not downloaded</string>
+    <string name="track_failed">Failed: %1$s</string>
+    <string name="track_missing">File missing</string>
+    <string name="track_downloading">Downloading…</string>
+    <string name="drag_handle">Reorder</string>
+
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="remove_and_delete_file">Remove and delete the file</string>
+    <string name="redownload">Download again</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="delete_playlist_title">Delete \"%1$s\"?</string>
+    <string name="delete_playlist_message">This removes it from the library. The folder and its audio files are left on disk unless you tick the box below.</string>
+    <string name="delete_playlist_and_files">Delete the folder and its audio too</string>
+    <string name="removed_from_library">Removed from library</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_downloads">Downloads</string>
+    <string name="parallelism_label">Parallel downloads</string>
+    <string name="parallelism_summary">How many tracks are fetched at once. Higher is faster up to a point, but a long run is more likely to be rate limited.</string>
+    <string name="sleep_label">Delay between requests</string>
+    <string name="sleep_summary">Seconds yt-dlp waits between requests. The most effective way to get through a large playlist without being asked to confirm you are not a bot.</string>
+    <string name="sleep_value_none">None</string>
+    <string name="sleep_value">%1$d s</string>
+    <string name="settings_engine">Engine</string>
+    <string name="ytdlp_version">yt-dlp %1$s</string>
+    <string name="ytdlp_version_unknown">yt-dlp version unknown</string>
+    <string name="update_ytdlp">Update yt-dlp</string>
+    <string name="updating_ytdlp">Updating…</string>
+    <string name="update_result">yt-dlp: %1$s</string>
+    <string name="engine_summary">YouTube changes often enough to break whatever build shipped in the app. Update if downloads start failing.</string>
+
+    <string name="channel_downloads">Downloads</string>
+    <string name="notif_downloading">Downloading</string>
+    <string name="notif_progress">%1$d downloading, %2$d queued</string>
+    <string name="notif_stop">Stop</string>
+
+    <string name="engine_init_failed">Could not start yt-dlp: %1$s</string>
+    <string name="load_failed">Could not open the playlist: %1$s</string>
+    <string name="save_failed">Could not save: %1$s</string>
+    <string name="fetch_failed">Could not read that playlist: %1$s</string>
+</resources>

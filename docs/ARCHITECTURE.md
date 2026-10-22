@@ -1,0 +1,214 @@
+# Architecture
+
+Plain Java, Material 3 views, no Kotlin and no Compose. Everything below follows from two
+decisions: **the files on disk are the store**, and **no format conversion ever happens**.
+
+## The shape of it
+
+```
+                    ui/                 Activities, adapters, foreground service
+                     │
+        ┌────────────┼────────────┐
+        │                         │
+    engine/                    store/
+  yt-dlp, queue,          SAF I/O, codecs,
+  naming, settings        reconciler, registry
+        │                         │
+        └────────────┬────────────┘
+                  model/
+        Playlist, Track, file naming
+             (no Android types)
+```
+
+`model/` and the codecs in `store/` are free of Android imports, which is why the tricky parts -
+the format round trip, the reconciler, the naming heuristics - are covered by ordinary JVM unit
+tests rather than instrumentation tests.
+
+## Packages
+
+### `model/` - plain data, no Android
+
+| Class | Role |
+|---|---|
+| `Track` | One playlist entry. Identity is `videoId`, never the file name. |
+| `Playlist` | Title, source, ordered tracks, and the SAF folder URI as a string. Owns `move`, `remove`, `renumber`. |
+| `TrackState` | `pending`, `downloading`, `downloaded`, `failed`, `missing`. |
+| `FileNames` | Sanitising for FAT32 and exFAT; extension parsing. |
+
+### `store/` - the files are the database
+
+| Class | Role |
+|---|---|
+| `M3uCodec` | Reads and writes the extended M3U. Strictly standard, no custom directives. |
+| `SourcesCodec` | Reads and writes `.sources.json`. Refuses a foreign or newer-versioned file. |
+| `PlaylistReconciler` | Resolves disagreements between the JSON, the m3u8 and the actual folder. |
+| `PlaylistStore` | Loads and saves a playlist folder; creates folders; imports downloaded audio. |
+| `Saf` | Storage Access Framework helpers. Every write in the app goes through here. |
+| `LibraryRegistry` | `filesDir/library.json`: where playlists live, plus cached counts. |
+| `Timestamps` | ISO-8601 UTC. Uses `SimpleDateFormat` because minSdk 24 predates `java.time`. |
+
+### `engine/` - yt-dlp and the queue
+
+| Class | Role |
+|---|---|
+| `Ytdlp` | Java-facing wrapper over the Kotlin bindings. The only file that touches them. |
+| `PlaylistResolver` | Playlist URL to track list, via `--flat-playlist --dump-single-json`. |
+| `TrackNaming` | Guesses artist and title from the video title and channel. |
+| `DownloadManager` | The work queue: parallel workers, debounced writes, progress fan-out. |
+| `Settings` | Parallelism and request delay, in SharedPreferences. |
+
+### `ui/` - Material 3 views
+
+| Class | Role |
+|---|---|
+| `MainActivity` | The library. Reads the cached registry, so launching touches no SAF. |
+| `AddPlaylistActivity` | URL, folder picker, fetch, preview, save. |
+| `PlaylistActivity` | Track list, drag reorder, per-track actions. |
+| `SettingsActivity` | The two sliders and the yt-dlp updater. |
+| `DownloadService` | Foreground service that keeps the queue alive. |
+| `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. |
+
+## Storage: why downloads are copied, not written directly
+
+The user picks a folder through `ACTION_OPEN_DOCUMENT_TREE` and the grant is persisted, so it
+survives reboots. This works identically from API 24 to 36 and needs no runtime permission, which
+is what makes "remember where playlists are saved" a solved problem rather than a scoped-storage
+fight.
+
+The catch: **yt-dlp is a native process and cannot write to a `content://` URI.** So every
+download goes to a private cache directory, which is a real filesystem path, and is then streamed
+into the SAF tree and the temp copy deleted. For a four-minute song this costs a few megabytes of
+copying, which is noise next to the download.
+
+Two consequences worth knowing:
+
+- Each download gets its own temp directory, because the container extension is not known until
+  yt-dlp finishes. The produced file is identified by listing that directory afterwards.
+- Directory listings use a single `DocumentsContract` cursor query rather than
+  `DocumentFile.listFiles()`, which issues one query per child and is unusably slow for a folder
+  of a thousand tracks.
+
+## Threading
+
+| Thread | What runs there |
+|---|---|
+| Main | All UI. Every `DownloadManager` callback is posted here. |
+| `Async.IO` (cached pool) | SAF reads and writes, playlist resolution, one-off work from activities. |
+| `yt-dl-worker` × N | One yt-dlp process each. N is the parallelism slider, resized live. |
+| `playlist-writer` (single) | Every playlist file write. Serialised by construction. |
+| yt-dlp reader threads | Inside the library; progress is forwarded and posted to main. |
+
+Two locks, both narrow:
+
+- `synchronized (playlist)` guards mutation of a playlist's track list. Workers, the writer thread
+  and the UI all share one `Playlist` instance per folder, handed out by `DownloadManager.attach`,
+  so opening a playlist mid-download shows live state instead of a stale snapshot.
+- `synchronized (this)` on `DownloadManager` guards the sessions map.
+
+### Writes are debounced
+
+Completing a track does not write the playlist. It marks the session dirty, and the writer thread
+flushes every 5 seconds plus once when the queue drains. Rewriting a 1000-track JSON document
+through SAF once per track would take longer than the downloads.
+
+The trade is a crash losing at most 5 seconds of state, which costs nothing: the reconciler
+rebuilds the truth from the folder contents on next open.
+
+## Data flow
+
+**Adding a playlist.** Resolve with `--flat-playlist` first, which reads listing pages only and
+never touches individual videos, so a thousand items resolve in seconds. Show the user the title
+and count. Only then create the folder, write both files with every track `pending`, record the
+location in the registry, and enqueue.
+
+**Downloading a track.** Mark `downloading` → yt-dlp into a private temp dir → copy into the SAF
+folder as `NNN - Artist - Title.ext` → delete any stale file from a previous attempt under a
+different extension → record file name, size, format id and timestamp → mark the session dirty.
+Failures record the first `ERROR:` line from yt-dlp's stderr and mark the track `failed`.
+
+**Opening a playlist.** If it is mid-download, reuse the instance the workers are mutating.
+Otherwise read both files, list the folder, reconcile, and write back immediately if anything
+changed - so an external edit is absorbed once rather than re-detected forever.
+
+**Reordering.** Dragging only moves items in memory. `ReorderCallback` fires once when the gesture
+ends, then the playlist is renumbered and both files written. Dragging across fifty rows is one
+write, not fifty.
+
+## Decisions and why
+
+**No database.** The playlist folder already contains everything. A database would be a second
+source of truth that can disagree with the disk, and would make a folder copied to another device
+meaningless. `library.json` is a pure index of locations plus cached counts; deleting it loses
+nothing but the list.
+
+**The JSON is keyed by video id, not an ordered array.** This is the load-bearing decision in the
+format. Reordering in another player rewrites only the m3u8 and cannot desync the sources file,
+and a track's provenance survives its audio file being renamed or re-downloaded.
+
+**The m3u8 owns order.** It is the file other programs read and rewrite, so it has to be
+authoritative for the one thing they change. The reconciler adopts an external reorder while
+holding pending tracks in their existing slots, so reordering the ten downloaded tracks of a
+half-finished playlist does not sweep the other ninety to the end. A stale m3u8 that does not
+account for every downloaded track is not trusted to reorder anything.
+
+**No ffmpeg.** It exists to convert formats and write tags. Conversion is unwanted, and tags can be
+had from a pure-Java tagger. Dropping it removes about 33 MB per ABI, roughly three quarters of
+what a comparable app ships. The engine still sets `--ffmpeg-location`, which is harmless because
+nothing requests postprocessing.
+
+**A foreground service, not WorkManager.** The queue is a long-lived in-memory object with live
+progress and a user-adjustable worker count. WorkManager's per-item scheduling model fits that
+badly. Hours of downloading needs a foreground service either way.
+
+Android 15+ allows a `dataSync` service a cumulative six hours per 24 and then calls
+`Service.onTimeout`, killing the app if it does not stop within seconds. `DownloadService`
+implements it by cancelling the queue and stopping. That is safe because progress is on disk, and
+bringing the app to the foreground resets the allowance.
+
+**ABI splits.** The bundled Python runtime and yt-dlp are about 14 MB per architecture. A
+universal APK carries four copies.
+
+## Testing
+
+34 JVM unit tests, no instrumentation tests yet.
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+Covered: format round trips, malformed and foreign input, CRLF and float durations in m3u8, every
+reconciler branch, artist/title heuristics, file name sanitising, reorder arithmetic.
+
+Not covered: anything touching Android. SAF I/O, the yt-dlp process, the service and the UI have
+no automated coverage and have not been run on a device.
+
+`android.jar` stubs `org.json` so every method throws, which is why `org.json:json` is a
+`testImplementation` dependency - it supplies a real implementation for JVM tests.
+
+## Extension points
+
+### Adding login later
+
+`Ytdlp.download` and `PlaylistResolver.resolve` both build a `YoutubeDLRequest` in one place. Login
+means writing a Netscape `cookies.txt` and adding `--cookies <path>` to both, which needs no
+structural change.
+
+The cookies come from signing in through a WebView and reading `CookieManager`. Google sometimes
+blocks embedded sign-in with "this browser or app may not be secure", usually worked around by
+spoofing a desktop user agent, so an import path for a `cookies.txt` exported from desktop Firefox
+is a worthwhile fallback. Note that PO tokens no longer reliably bypass the bot check, so cookies
+plus a residential IP is the mechanism that actually works.
+
+### Adding tags
+
+Slot a tagger in after `PlaylistStore.importAudio` in `DownloadManager.runOne`, while the file is
+still in the temp directory and reachable as a real `File`. jaudiotagger's Android fork handles
+M4A and artwork in about 1 MB; Opus support is better in the Kaned1as fork. Thumbnails need
+`--write-thumbnail` on the request, then `BitmapFactory` to decode the webp and re-compress to
+JPEG - still no ffmpeg.
+
+### Supporting other sites
+
+yt-dlp handles a thousand sites already. `PlaylistResolver` assumes YouTube only in
+`TrackNaming`'s Topic-channel heuristic and in the `provider` field. Everything downstream is
+source-agnostic.

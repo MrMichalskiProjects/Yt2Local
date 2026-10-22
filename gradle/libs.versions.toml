@@ -1,0 +1,44 @@
+[versions]
+agp = "9.2.1"
+junit = "4.13.2"
+junitVersion = "1.1.5"
+espressoCore = "3.5.1"
+# These are the newest releases that still compile against API 36. The 1.19.0 /
+# 2.11.0 / 1.13.0 line of AndroidX requires compileSdk 37, which is not installed.
+appcompat = "1.7.1"
+material = "1.13.0"
+constraintlayout = "2.2.2"
+recyclerview = "1.4.0"
+documentfile = "1.1.0"
+preference = "1.2.1"
+lifecycle = "2.9.4"
+activity = "1.12.4"
+core = "1.17.0"
+youtubedl = "0.18.1"
+json = "20250517"
+
+[libraries]
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
+espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
+appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+material = { group = "com.google.android.material", name = "material", version.ref = "material" }
+constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
+recyclerview = { group = "androidx.recyclerview", name = "recyclerview", version.ref = "recyclerview" }
+documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
+preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
+activity = { group = "androidx.activity", name = "activity", version.ref = "activity" }
+core = { group = "androidx.core", name = "core", version.ref = "core" }
+lifecycle-viewmodel = { group = "androidx.lifecycle", name = "lifecycle-viewmodel", version.ref = "lifecycle" }
+lifecycle-livedata = { group = "androidx.lifecycle", name = "lifecycle-livedata", version.ref = "lifecycle" }
+
+# yt-dlp engine. The `ffmpeg` and `aria2c` companion modules are deliberately NOT
+# included: ffmpeg alone is ~33 MB per ABI and is only needed for transcoding and
+# tag writing, neither of which this app does (see docs/PLAYLIST_FORMAT.md).
+youtubedl-android = { group = "io.github.junkfood02.youtubedl-android", name = "library", version.ref = "youtubedl" }
+
+# android.jar stubs org.json and every method throws, so JVM unit tests need the real thing.
+json = { group = "org.json", name = "json", version.ref = "json" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
