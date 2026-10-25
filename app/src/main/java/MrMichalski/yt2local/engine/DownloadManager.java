@@ -29,6 +29,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class DownloadManager {
 
@@ -52,6 +53,7 @@ public final class DownloadManager {
     private final Map<String, Session> sessions = new LinkedHashMap<>();
     private final AtomicInteger queued = new AtomicInteger();
     private final AtomicInteger active = new AtomicInteger();
+    private final AtomicLong generation = new AtomicLong();
 
     public interface Listener {
         void onTrackProgress(String folderUri, String videoId, float percent, long etaSeconds);
@@ -145,6 +147,7 @@ public final class DownloadManager {
     }
 
     public void enqueue(Playlist playlist, List<Track> tracks) {
+        long gen = generation.get();
         Playlist shared = attach(playlist);
         List<Track> toRun = new ArrayList<>(tracks.size());
         synchronized (shared) {
@@ -162,13 +165,40 @@ public final class DownloadManager {
         queued.addAndGet(toRun.size());
         notifyQueue();
         for (Track t : toRun) {
-            workers.execute(() -> runOne(shared, t));
+            workers.execute(() -> runTask(shared, t, gen));
         }
     }
 
+    private void runTask(Playlist playlist, Track track, long gen) {
+        if (gen != generation.get()) {
+            skipTask(playlist, track);
+            return;
+        }
+        queued.decrementAndGet();
+        active.incrementAndGet();
+        notifyQueue();
+        try {
+            runOne(playlist, track);
+        } finally {
+            active.decrementAndGet();
+            notifyQueue();
+        }
+    }
+
+    private void skipTask(Playlist playlist, Track track) {
+        synchronized (playlist) {
+            if (track.state == TrackState.DOWNLOADING) {
+                track.state = TrackState.PENDING;
+                track.error = null;
+            }
+        }
+        markDirty(playlist);
+        queued.decrementAndGet();
+        notifyQueue();
+    }
+
     public void cancelAll() {
-        workers.getQueue().clear();
-        queued.set(0);
+        generation.incrementAndGet();
         synchronized (this) {
             for (Session s : sessions.values()) {
                 synchronized (s.playlist) {
@@ -187,10 +217,6 @@ public final class DownloadManager {
     }
 
     private void runOne(Playlist playlist, Track track) {
-        queued.decrementAndGet();
-        active.incrementAndGet();
-        notifyQueue();
-
         String pid = processId(playlist, track);
         File temp = new File(new File(appContext.getCacheDir(), "dl"), pid);
         TrackState result = TrackState.FAILED;
@@ -246,8 +272,6 @@ public final class DownloadManager {
             }
             markDirty(playlist);
             deleteRecursively(temp);
-            active.decrementAndGet();
-            notifyQueue();
             notifyFinished(playlist.folderUri, track.videoId, result, error);
             if (!isBusy()) {
                 writer.execute(this::flushDirty);

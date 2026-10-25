@@ -1,22 +1,8 @@
-# Tech debt
+# Tech debt regarding Yt2Local project
 
 Agreed follow-ups, none implemented yet. Ordered by payoff.
 
-## 1. `DownloadManager` counters (real bug)
-
-`cancelAll()` does `queued.set(0)` while an already-dispatched `runOne()` is between
-`decrementAndGet()` and its `finally`, so `queued` can go negative and `isBusy()`/the UI
-counter lie.
-
-Fix:
-- Add `AtomicLong generation`. `enqueue` captures it; `cancelAll` increments it.
-- Counter changes only in the worker wrapper:
-  - cancelled-before-start → `queued.decrementAndGet()` and return
-  - otherwise → decrement `queued`, increment `active`, run, decrement `active` in `finally`
-- Remove all counter work from `runOne()` and never `set(0)` in `cancelAll()`.
-- Optional: drop stale tasks with `getQueue().drainTo(...)` and subtract the exact drained count.
-
-## 2. Long critical sections (`flushDirty` / UI)
+## 1. Long critical sections (`flushDirty` / UI)
 
 `PlaylistStore.save()` does SAF I/O while holding the playlist monitor, and the Activities
 take that monitor on the main thread (`MainActivity:134`, `PlaylistActivity:200/220/237`).
@@ -28,7 +14,7 @@ Fix:
 - Add `Playlist.stats()` returning counts, so the UI takes the lock for microseconds only.
 - Apply the same split at the Activity save sites.
 
-## 3. Lock identity
+## 2. Lock identity
 
 `synchronized (playlist)` locks a public mutable domain object.
 
@@ -38,7 +24,7 @@ Fix:
 - Long term: confine playlist mutation to `DownloadManager`'s writer thread and let the UI
   consume snapshots.
 
-## 4. Error model
+## 3. Error model
 
 Domain failures are flattened to strings (`Async.Result.message()`, `Track.error`,
 `shortMessage()` scraping yt-dlp stderr).
@@ -52,3 +38,13 @@ Fix:
   bump `SourcesCodec.VERSION`).
 - `Async.Result` keeps the exception; add `kind()`; log unexpected exceptions with stack trace.
 - Narrow broad `catch (Exception)`; UI maps `Kind` to string resources, never displays raw messages.
+
+## 4. `LibraryRegistry` lost updates (real bug)
+
+`LibraryRegistry` is loaded and saved independently from several `Async.io` tasks
+(`PlaylistActivity.confirmDeletePlaylist`, `refreshRegistryCounts`, `MainActivity`,
+`AddPlaylistActivity`). Two overlapping read-modify-write cycles can clobber each other and
+drop a playlist or stale counts.
+
+Fix: keep one process-wide instance owned by a single executor (or guard the whole
+load-modify-save with one lock).
