@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -23,8 +25,6 @@ import MrMichalski.yt2local.store.LibraryRegistry;
 import MrMichalski.yt2local.store.PlaylistStore;
 import MrMichalski.yt2local.util.Async;
 
-import java.util.Collections;
-
 public class PlaylistActivity extends AppCompatActivity
         implements TrackAdapter.Callbacks, DownloadManager.Listener {
 
@@ -37,6 +37,26 @@ public class PlaylistActivity extends AppCompatActivity
     private String folderUri;
     private String treeUri;
     @Nullable private Playlist playlist;
+
+    private final ActivityResultLauncher<Intent> trackView = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (adapter != null && result.getData() != null) {
+                    Intent data = result.getData();
+                    String videoId = data.getStringExtra(TrackActivity.RESULT_VIDEO_ID);
+                    boolean removed = data.getBooleanExtra(TrackActivity.RESULT_REMOVED, false);
+                    int position = data.getIntExtra(TrackActivity.RESULT_POSITION, -1);
+                    if (removed) {
+                        adapter.notifyTrackRemoved(position);
+                    } else if (videoId != null) {
+                        adapter.notifyTrackChanged(videoId);
+                    }
+                }
+                refreshRegistryCounts();
+                if (playlist != null) {
+                    updateStatus(DownloadManager.get(this).remaining(),
+                            DownloadManager.get(this).activeCount());
+                }
+            });
 
     public static Intent intent(Context ctx, String folderUri, String treeUri) {
         Intent i = new Intent(ctx, PlaylistActivity.class);
@@ -155,61 +175,7 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     public void onTrackClicked(Track track) {
-        if (playlist == null) return;
-
-        boolean hasFile = track.file != null;
-        String[] options = hasFile
-                ? new String[]{getString(R.string.redownload),
-                               getString(R.string.remove_from_playlist),
-                               getString(R.string.remove_and_delete_file)}
-                : new String[]{getString(R.string.redownload),
-                               getString(R.string.remove_from_playlist)};
-
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(track.displayName())
-                .setItems(options, (d, which) -> {
-                    if (which == 0) {
-                        redownload(track);
-                    } else if (which == 1) {
-                        removeTrack(track, false);
-                    } else {
-                        removeTrack(track, true);
-                    }
-                })
-                .show();
-    }
-
-    private void redownload(Track track) {
-        if (playlist == null || track.url == null) return;
-        DownloadManager dm = DownloadManager.get(this);
-        synchronized (playlist) {
-            track.state = TrackState.PENDING;
-            track.error = null;
-        }
-        dm.enqueue(playlist, Collections.singletonList(track));
-        DownloadService.start(this);
-        if (adapter != null) adapter.notifyDataSetChanged();
-    }
-
-    private void removeTrack(Track track, boolean deleteFile) {
-        final Playlist p = playlist;
-        if (p == null) return;
-
-        Async.io(() -> {
-            if (deleteFile) PlaylistStore.deleteAudio(this, p, track);
-            synchronized (p) {
-                p.remove(track);
-                PlaylistStore.save(this, p);
-            }
-            return true;
-        }, r -> {
-            if (!r.ok()) {
-                Snackbars.show(binding.getRoot(), getString(R.string.save_failed, r.message()));
-                return;
-            }
-            if (adapter != null) adapter.notifyDataSetChanged();
-            refreshRegistryCounts();
-        });
+        trackView.launch(TrackActivity.intent(this, folderUri, track.videoId));
     }
 
     @Override

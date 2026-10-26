@@ -63,7 +63,9 @@ tests rather than instrumentation tests.
 |---|---|
 | `MainActivity` | The library. Reads the cached registry, so launching touches no SAF. |
 | `AddPlaylistActivity` | URL, folder picker, fetch, preview, save. |
-| `PlaylistActivity` | Track list, drag reorder, per-track actions. |
+| `PlaylistActivity` | Track list and drag reorder; opens the per-track view. |
+| `TrackActivity` | One track: artwork, metadata, download, swap, forget, delete. |
+| `PlaylistSessions` | Returns the attached playlist, or loads and attaches one. |
 | `SettingsActivity` | The two sliders and the yt-dlp updater. |
 | `DownloadService` | Foreground service that keeps the queue alive. |
 | `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. |
@@ -77,7 +79,7 @@ fight.
 
 The catch: **yt-dlp is a native process and cannot write to a `content://` URI.** So every
 download goes to a private cache directory, which is a real filesystem path, and is then streamed
-into the SAF tree and the temp copy deleted. For a four-minute song this costs a few megabytes of
+into the SAF tree and the temp copy deleted. For a four-minute track this costs a few megabytes of
 copying, which is noise next to the download.
 
 Two consequences worth knowing:
@@ -200,6 +202,9 @@ is a worthwhile fallback. Note that PO tokens no longer reliably bypass the bot 
 plus a residential IP is the mechanism that actually works.
 
 ### Adding tags
+
+`TrackActivity` already reads embedded artwork with `MediaMetadataRetriever.getEmbeddedPicture()`,
+so files tagged elsewhere show a cover today. Writing is still missing, including `Swap thumbnail`.
 
 Slot a tagger in after `PlaylistStore.importAudio` in `DownloadManager.runOne`, while the file is
 still in the temp directory and reachable as a real `File`. jaudiotagger's Android fork handles

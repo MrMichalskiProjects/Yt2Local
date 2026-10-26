@@ -35,10 +35,35 @@
     <string name="track_downloading">Downloading…</string>
     <string name="drag_handle">Reorder</string>
 
-    <string name="remove_from_playlist">Remove from playlist</string>
-    <string name="remove_and_delete_file">Remove and delete the file</string>
-    <string name="redownload">Download again</string>
     <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+
+    <string name="track_view_title">Track</string>
+    <string name="track_thumbnail">Track thumbnail</string>
+    <string name="track_origin_unavailable">Origin: unavailable</string>
+    <string name="track_unknown_artist">Unknown artist</string>
+    <string name="track_untitled">Untitled</string>
+    <string name="track_not_found">This track is no longer in the playlist</string>
+    <string name="edit_track">Edit name and author</string>
+    <string name="track_name">Name</string>
+    <string name="track_author">Author</string>
+    <string name="swap_name_and_author">Swap name and author</string>
+    <string name="download">Download</string>
+    <string name="swap_recording">Swap recording</string>
+    <string name="swap_thumbnail">Swap thumbnail</string>
+    <string name="swap_from_url">From URL</string>
+    <string name="swap_from_file">From file</string>
+    <string name="recording_url_hint">Audio URL</string>
+    <string name="swap_url_invalid">Enter a URL first</string>
+    <string name="not_implemented">Not implemented yet</string>
+    <string name="forget_track">Forget</string>
+    <string name="forget_done">Forgotten</string>
+    <string name="forget_failed">Could not forget the track: %1$s</string>
+    <string name="delete_track">Delete</string>
+    <string name="delete_track_title">Delete \"%1$s\"?</string>
+    <string name="delete_track_message">This removes the track from the playlist and deletes the audio file.</string>
+    <string name="delete_done">Deleted</string>
+    <string name="delete_failed">Could not delete the track: %1$s</string>
 
     <string name="delete_playlist_title">Delete \"%1$s\"?</string>
     <string name="delete_playlist_message">This removes it from the library. The folder and its audio files are left on disk unless you tick the box below.</string>

@@ -63,6 +63,15 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
         if (index >= 0) notifyItemChanged(index);
     }
 
+    void notifyTrackChanged(String videoId) {
+        int index = indexOf(videoId);
+        if (index >= 0) notifyItemChanged(index);
+    }
+
+    void notifyTrackRemoved(int position) {
+        if (position >= 0 && position <= tracks.size()) notifyItemRemoved(position);
+    }
+
     private int indexOf(String videoId) {
         for (int i = 0; i < tracks.size(); i++) {
             if (tracks.get(i).videoId.equals(videoId)) return i;

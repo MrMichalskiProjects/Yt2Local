@@ -48,6 +48,11 @@
             android:parentActivityName=".ui.MainActivity" />
 
         <activity
+            android:name=".ui.TrackActivity"
+            android:exported="false"
+            android:parentActivityName=".ui.PlaylistActivity" />
+
+        <activity
             android:name=".ui.SettingsActivity"
             android:exported="false"
             android:parentActivityName=".ui.MainActivity" />

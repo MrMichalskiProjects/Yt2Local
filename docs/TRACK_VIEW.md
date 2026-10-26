@@ -1,0 +1,111 @@
+# Per-track view
+
+`TrackActivity` is the single-track screen. It opens when a row is tapped in `PlaylistActivity`
+and replaces the old options dialog.
+
+## Layout
+
+Everything below the toolbar is centred on the X axis in a scroll view:
+
+```
+[ thumbnail placeholder or embedded artwork ]
+              Track name
+              Author
+         Origin: unavailable
+          status text
+        progress bar
+```
+
+- The thumbnail is a 180dp square. It is read from the audio file's embedded artwork.
+- The placeholder is a single vector: a square outline with an X. There is no per-track artwork
+  data in the model and no sidecar file.
+- Status text shows `Downloading...`, `Not downloaded`, `Failed: ...` or `File missing`.
+- The progress bar sits directly under the status text and is visible only while the track is
+  downloading.
+- `Origin: unavailable` is a literal placeholder. Origin data is not implemented.
+
+Actions are in the toolbar overflow menu, not in the body:
+
+| Item | Visible when |
+|---|---|
+| Edit name and author | always, as a toolbar pencil |
+| Download | not downloaded and not downloading |
+| Swap recording | downloaded |
+| Forget | not downloading |
+| Delete | not downloading |
+
+## Shared playlist
+
+`PlaylistSessions.loadOrAttach` is used by both activities. It returns the `Playlist` instance
+already attached to `DownloadManager`, or loads it through `PlaylistStore` and attaches it. This
+keeps one object per folder, so downloads and the UI see the same live state.
+
+Mutations still use `synchronized (playlist)`, matching the rest of the app.
+
+## Artwork
+
+Artwork is read with `MediaMetadataRetriever.getEmbeddedPicture()` from the SAF document URI of the
+audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the 180dp view.
+
+No `thumbnail` field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
+to the audio.
+
+Consequences:
+
+- Files without embedded artwork show the X placeholder. Current downloads have no artwork,
+  because yt-dlp only embeds it with `--embed-thumbnail`, which is not enabled.
+- Opus and WebM support for embedded pictures varies by Android version. A null result is handled
+  by the placeholder.
+- `Swap thumbnail` is not implemented. Writing artwork means rewriting the audio container, which
+  needs a tagger. Reading is enough for this step.
+
+## Editing name and author
+
+The pencil action opens one dialog with Name and Author fields.
+
+On save:
+
+1. Empty Name becomes `Untitled`, empty Author becomes `null`.
+2. `title` and `artist` are updated under the playlist lock.
+3. `PlaylistStore.save` rewrites both the sources file and the m3u8, so other players see the new
+   display name.
+
+The audio file on disk is not renamed yet.
+
+## Actions
+
+### Download
+
+Sets the track to pending, enqueues it through `DownloadManager`, and starts `DownloadService`.
+Works for pending, failed and missing tracks.
+
+### Swap recording
+
+A chooser offers `From URL` or `From file`.
+
+- **From URL** writes the new URL to `track.url`, marks the track pending and enqueues it. The old
+  audio stays on disk until the new download succeeds.
+- **From file** is not implemented yet and shows a snackbar.
+
+### Forget
+
+Removes the entry from the playlist and saves. The audio file stays on disk.
+
+Moving the file into a `forgotten/` subfolder is not implemented yet.
+
+### Delete
+
+Confirms, deletes the audio through `PlaylistStore.deleteAudio`, removes the track and saves.
+
+Forget and Delete finish the activity with `RESULT_OK`, so `PlaylistActivity` refreshes its list and
+the cached library counts.
+
+## Deferred
+
+- Renaming the audio file when name or author changes.
+- Swap recording from a local file.
+- Moving forgotten audio into `forgotten/`.
+- Origin text and metadata.
+- Automatic thumbnail fetching from YouTube.
+- `Swap thumbnail` and writing embedded artwork.
+- Appending tracks to another playlist.

@@ -100,11 +100,13 @@ producing one would mean decoding lossy audio and re-encoding it to a different 
 loses quality and takes real CPU time on a phone. Skipping it also drops the ffmpeg dependency,
 worth roughly 33 MB per ABI — most of the APK.
 
-The consequence is that **audio files carry no embedded tags**. Metadata lives in the JSON and in
-the m3u8's `#EXTINF` lines. Players reading the playlist show proper names; players reading the
-bare directory fall back to the file name, which is why files are named
-`NNN - Artist - Title.ext`. Adding tag writing later needs only a pure-Java tagger such as
-jaudiotagger (~1 MB), not ffmpeg.
+The consequence is that **audio files carry no embedded tags when Yt2Local downloads them**.
+Metadata lives in the JSON and in the m3u8's `#EXTINF` lines. Players reading the playlist show
+proper names; players reading the bare directory fall back to the file name, which is why files
+are named `NNN - Artist - Title.ext`. Adding tag writing later needs only a pure-Java tagger such
+as jaudiotagger (~1 MB), not ffmpeg.
+
+The per-track view reads embedded artwork when a file already has it.
 
 ## Compatibility notes
 

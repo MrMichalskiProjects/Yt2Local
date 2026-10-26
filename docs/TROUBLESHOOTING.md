@@ -76,7 +76,7 @@ picked up.
 Note that pending tracks are not in the m3u8 at all, by design: listing a file that does not exist
 yet would show as a broken entry in every player. Their positions come from the JSON.
 
-## Other music players show file names instead of song titles
+## Other music players show file names instead of track titles
 
 Expected. Audio files carry no embedded tags, because writing them would mean bundling ffmpeg for
 33 MB per ABI. Metadata lives in the `.sources.json` and in the m3u8's `#EXTINF` lines.
