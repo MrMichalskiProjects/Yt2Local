@@ -55,7 +55,8 @@
     <string name="swap_from_file">From file</string>
     <string name="recording_url_hint">Audio URL</string>
     <string name="swap_url_invalid">Enter a URL first</string>
-    <string name="not_implemented">Not implemented yet</string>
+    <string name="swap_failed">Could not swap the recording: %1$s</string>
+    <string name="swap_done">Recording swapped</string>
     <string name="forget_track">Forget</string>
     <string name="forget_done">Forgotten</string>
     <string name="forget_failed">Could not forget the track: %1$s</string>

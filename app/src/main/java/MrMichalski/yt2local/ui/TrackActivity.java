@@ -2,35 +2,43 @@ package MrMichalski.yt2local.ui;
 
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
+import android.database.Cursor;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.OpenableColumns;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.io.IOException;
+import java.util.Collections;
+import java.util.Map;
+
 import MrMichalski.yt2local.R;
 import MrMichalski.yt2local.databinding.ActivityTrackBinding;
 import MrMichalski.yt2local.databinding.DialogEditTrackBinding;
 import MrMichalski.yt2local.databinding.DialogSingleInputBinding;
 import MrMichalski.yt2local.engine.DownloadManager;
+import MrMichalski.yt2local.model.FileNames;
 import MrMichalski.yt2local.model.Playlist;
 import MrMichalski.yt2local.model.Track;
 import MrMichalski.yt2local.model.TrackState;
 import MrMichalski.yt2local.store.PlaylistStore;
 import MrMichalski.yt2local.store.Saf;
+import MrMichalski.yt2local.store.Timestamps;
 import MrMichalski.yt2local.util.Async;
-
-import java.util.Collections;
 
 public class TrackActivity extends AppCompatActivity implements DownloadManager.Listener {
 
@@ -40,6 +48,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     static final String RESULT_VIDEO_ID = "resultVideoId";
     static final String RESULT_REMOVED = "resultRemoved";
     static final String RESULT_POSITION = "resultPosition";
+
+    private static final String STATE_CHANGED = "changed";
 
     private static final int THUMBNAIL_DP = 280;
 
@@ -51,6 +61,19 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     @Nullable private Playlist playlist;
     @Nullable private Track track;
     private float progressPercent = -1f;
+    private boolean changed;
+
+    @Nullable private Uri pendingSwap;
+
+    private final ActivityResultLauncher<String[]> pickAudio = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri == null) return;
+                if (playlist == null || track == null) {
+                    pendingSwap = uri;
+                } else {
+                    swapFromFile(uri);
+                }
+            });
 
     public static Intent intent(Context ctx, String folderUri, String videoId) {
         Intent i = new Intent(ctx, TrackActivity.class);
@@ -71,8 +94,18 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.toolbar.setOnMenuItemClickListener(this::onMenu);
 
+        if (savedInstanceState != null && savedInstanceState.getBoolean(STATE_CHANGED)) {
+            markChanged();
+        }
+
         DownloadManager.get(this).addListener(this);
         load();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_CHANGED, changed);
     }
 
     @Override
@@ -82,6 +115,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     }
 
     private void markChanged() {
+        changed = true;
         Intent data = new Intent();
         data.putExtra(RESULT_VIDEO_ID, videoId);
         data.putExtra(RESULT_REMOVED, false);
@@ -119,6 +153,11 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             }
             render();
             loadArtwork();
+            if (pendingSwap != null) {
+                Uri source = pendingSwap;
+                pendingSwap = null;
+                swapFromFile(source);
+            }
         });
     }
 
@@ -377,7 +416,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     if (which == 0) {
                         showSwapUrlDialog();
                     } else {
-                        Snackbars.show(binding.getRoot(), getString(R.string.not_implemented));
+                        pickAudio.launch(new String[]{"audio/*"});
                     }
                 })
                 .show();
@@ -432,6 +471,120 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         markChanged();
         bindState();
         invalidateOptionsMenu();
+    }
+
+    private void swapFromFile(Uri source) {
+        final Playlist p = playlist;
+        final Track t = track;
+        if (p == null || t == null) return;
+
+        binding.loading.setVisibility(View.VISIBLE);
+        markChanged();
+        final Context ctx = getApplicationContext();
+
+        Async.io(() -> {
+            String displayName = displayName(ctx, source);
+            String type = ctx.getContentResolver().getType(source);
+            String extension = audioExtension(displayName, type);
+            String mime = PlaylistStore.mimeForExtension(extension);
+            if ("application/octet-stream".equals(mime) && type != null
+                    && type.startsWith("audio/")) {
+                mime = type;
+            }
+            Uri folder = Uri.parse(p.folderUri);
+
+            String tempName = Saf.uniqueName(Saf.listChildren(ctx, folder),
+                    "swap-" + t.videoId + "." + extension, null);
+            Saf.Copy copy = Saf.copyNew(ctx, source, folder, tempName, mime);
+            int duration = durationSec(ctx, copy.uri);
+
+            synchronized (p) {
+                Map<String, Uri> children = Saf.listChildren(ctx, folder);
+                try {
+                    if (!p.tracks.contains(t)) throw new IOException("the track was removed");
+                    Uri old = t.file == null ? null : children.get(t.file);
+                    if (old != null && !old.equals(copy.uri)) {
+                        if (!Saf.delete(ctx, old)) {
+                            throw new IOException("could not delete the old file");
+                        }
+                        children.remove(t.file);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    Saf.delete(ctx, copy.uri);
+                    throw e;
+                }
+
+                int position = p.tracks.indexOf(t);
+                String desired = Saf.uniqueName(children,
+                        t.fileNameFor(position >= 0 ? position : t.order, extension), copy.uri);
+                String finalName = copy.name;
+                if (!desired.equals(copy.name)) {
+                    Uri renamed = Saf.rename(ctx, copy.uri, desired);
+                    if (renamed != null) {
+                        String actual = Saf.nameOf(ctx, renamed);
+                        finalName = actual == null ? desired : actual;
+                    }
+                }
+
+                t.file = finalName;
+                t.bytes = copy.bytes;
+                t.format = null;
+                if (duration > 0) t.durationSec = duration;
+                t.downloadedAt = Timestamps.now();
+                t.state = TrackState.DOWNLOADED;
+                t.error = null;
+                PlaylistStore.save(ctx, p);
+            }
+            return true;
+        }, result -> {
+            if (isFinishing() || isDestroyed()) return;
+            binding.loading.setVisibility(View.GONE);
+            if (!result.ok()) {
+                Snackbars.show(binding.getRoot(),
+                        getString(R.string.swap_failed, result.message()));
+                return;
+            }
+            render();
+            loadArtwork();
+            Snackbars.show(binding.getRoot(), getString(R.string.swap_done));
+        });
+    }
+
+    private static String audioExtension(String displayName, @Nullable String type) {
+        String fromName = FileNames.extensionOf(displayName, "");
+        if (!fromName.isEmpty()) return fromName;
+        String fromType = type == null
+                ? null : MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+        return fromType == null || fromType.isEmpty() ? "m4a" : fromType;
+    }
+
+    private static int durationSec(Context ctx, Uri doc) {
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(ctx, doc);
+            String ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            return ms == null ? 0 : (int) Math.round(Long.parseLong(ms) / 1000.0);
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static String displayName(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(
+                uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String name = c.getString(0);
+                if (name != null && !name.isEmpty()) return name;
+            }
+        } catch (Exception ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last == null || last.isEmpty() ? "audio" : last;
     }
 
     private void forget() {

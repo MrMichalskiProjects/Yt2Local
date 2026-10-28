@@ -122,25 +122,102 @@ public final class Saf {
         return out;
     }
 
+    public static final class Copy {
+        public final Uri uri;
+        public final String name;
+        public final long bytes;
+
+        Copy(Uri uri, String name, long bytes) {
+            this.uri = uri;
+            this.name = name;
+            this.bytes = bytes;
+        }
+    }
+
     public static Uri copyInto(Context ctx, File source, Uri folderDocUri, String displayName,
                                String mime) throws IOException {
         Uri existing = findChild(ctx, folderDocUri, displayName);
         if (existing != null) {
             delete(ctx, existing);
         }
-        Uri target = ensureFile(ctx, folderDocUri, displayName, mime);
-        if (target == null) throw new IOException("cannot create " + displayName);
+        try (InputStream in = new FileInputStream(source)) {
+            Uri target = ensureFile(ctx, folderDocUri, displayName, mime);
+            if (target == null) throw new IOException("cannot create " + displayName);
+            writeAll(ctx, in, target);
+            return target;
+        }
+    }
 
-        try (InputStream in = new FileInputStream(source);
-             OutputStream out = openTruncating(ctx.getContentResolver(), target)) {
+    public static Copy copyNew(Context ctx, Uri sourceUri, Uri folderDocUri, String displayName,
+                               String mime) throws IOException {
+        try (InputStream in = ctx.getContentResolver().openInputStream(sourceUri)) {
+            if (in == null) throw new IOException("cannot read " + sourceUri);
+            Uri target;
+            try {
+                target = DocumentsContract.createDocument(
+                        ctx.getContentResolver(), folderDocUri, mime, displayName);
+            } catch (Exception e) {
+                throw new IOException("cannot create " + displayName, e);
+            }
+            if (target == null) throw new IOException("cannot create " + displayName);
+            long bytes = writeAll(ctx, in, target);
+            String name = nameOf(ctx, target);
+            return new Copy(target, name == null ? displayName : name, bytes);
+        }
+    }
+
+    private static long writeAll(Context ctx, InputStream in, Uri target) throws IOException {
+        long total = 0;
+        try (OutputStream out = openTruncating(ctx.getContentResolver(), target)) {
             byte[] chunk = new byte[64 * 1024];
             int n;
             while ((n = in.read(chunk)) > 0) {
                 out.write(chunk, 0, n);
+                total += n;
             }
             out.flush();
+        } catch (IOException | RuntimeException e) {
+            delete(ctx, target);
+            throw e;
         }
-        return target;
+        return total;
+    }
+
+    @Nullable
+    public static String nameOf(Context ctx, Uri docUri) {
+        try (Cursor c = ctx.getContentResolver().query(docUri,
+                new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception e) {
+            Log.w(TAG, "could not query name of " + docUri, e);
+        }
+        return null;
+    }
+
+    @Nullable
+    public static Uri rename(Context ctx, Uri docUri, String desiredName) {
+        try {
+            return DocumentsContract.renameDocument(ctx.getContentResolver(), docUri, desiredName);
+        } catch (Exception e) {
+            Log.w(TAG, "could not rename " + docUri + " to " + desiredName, e);
+            return null;
+        }
+    }
+
+    public static String uniqueName(Map<String, Uri> children, String desiredName,
+                                    @Nullable Uri currentDocUri) {
+        Uri existing = children.get(desiredName);
+        if (existing == null) return desiredName;
+        if (currentDocUri != null && existing.equals(currentDocUri)) return desiredName;
+
+        int dot = desiredName.lastIndexOf('.');
+        String base = dot > 0 ? desiredName.substring(0, dot) : desiredName;
+        String extension = dot > 0 ? desiredName.substring(dot) : "";
+        for (int i = 2; i < 1000; i++) {
+            String candidate = base + " (" + i + ")" + extension;
+            if (!children.containsKey(candidate)) return candidate;
+        }
+        return base + "-" + System.currentTimeMillis() + extension;
     }
 
     public static boolean delete(Context ctx, Uri docUri) {

@@ -121,7 +121,7 @@ public final class PlaylistStore {
         return Saf.delete(ctx, Uri.parse(playlist.folderUri));
     }
 
-    private static String mimeForExtension(String ext) {
+    public static String mimeForExtension(String ext) {
         switch (ext) {
             case "m4a":
             case "mp4":

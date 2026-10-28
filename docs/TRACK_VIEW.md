@@ -85,7 +85,12 @@ A chooser offers `From URL` or `From file`.
 
 - **From URL** writes the new URL to `track.url`, marks the track pending and enqueues it. The old
   audio stays on disk until the new download succeeds.
-- **From file** is not implemented yet and shows a snackbar.
+- **From file** picks an audio document and copies it into the playlist folder under a temporary
+  `swap-<videoId>.<ext>` name, outside the playlist lock. Only after the copy succeeds is the old
+  file deleted (a missing old file is fine) and the copy renamed to the canonical track name. If the
+  copy fails the old file is untouched. `format` becomes null; `bytes`, `downloadedAt` and
+  `durationSec` (when readable) are updated, and the track becomes downloaded. The extension comes
+  from the display name, falling back to the document's MIME type, then `m4a`.
 
 ### Forget
 
@@ -103,7 +108,6 @@ the cached library counts.
 ## Deferred
 
 - Renaming the audio file when name or author changes.
-- Swap recording from a local file.
 - Moving forgotten audio into `forgotten/`.
 - Origin text and metadata.
 - Automatic thumbnail fetching from YouTube.
