@@ -1,0 +1,47 @@
+package MrMichalski.yt2local.engine;
+
+import androidx.annotation.Nullable;
+
+import org.jaudiotagger.audio.AudioFile;
+import org.jaudiotagger.audio.AudioFileIO;
+import org.jaudiotagger.tag.FieldKey;
+import org.jaudiotagger.tag.Tag;
+
+import java.io.File;
+import java.util.Locale;
+
+public final class AudioTags {
+
+    private AudioTags() {
+    }
+
+    public static boolean supports(String extension) {
+        return switch (extension.toLowerCase(Locale.US)) {
+            case "mp3", "m4a", "mp4", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff" -> true;
+            default -> false;
+        };
+    }
+
+    public static void write(File file, @Nullable String title, @Nullable String artist)
+            throws Exception {
+        AudioFile audio = AudioFileIO.read(file);
+        Tag tag = audio.getTagOrCreateAndSetDefault();
+
+        for (FieldKey key : FieldKey.values()) {
+            if (key == FieldKey.COVER_ART) continue; //TODO: Fix copying cover art
+            try {
+                tag.deleteField(key);
+            } catch (Exception | LinkageError ignored) {
+            }
+        }
+
+        if (title != null && !title.isEmpty()) {
+            tag.setField(FieldKey.TITLE, title);
+        }
+        if (artist != null && !artist.isEmpty()) {
+            tag.setField(FieldKey.ARTIST, artist);
+        }
+
+        AudioFileIO.write(audio);
+    }
+}

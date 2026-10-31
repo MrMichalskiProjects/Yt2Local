@@ -77,6 +77,7 @@ dependencies {
     implementation(libs.lifecycle.livedata)
 
     implementation(libs.youtubedl.android)
+    implementation(libs.jaudiotagger)
 
     testImplementation(libs.junit)
     testImplementation(libs.json)

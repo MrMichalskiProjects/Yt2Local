@@ -15,6 +15,7 @@ lifecycle = "2.9.4"
 activity = "1.12.4"
 core = "1.17.0"
 youtubedl = "0.18.1"
+jaudiotagger = "2.3.15"
 json = "20250517"
 
 [libraries]
@@ -32,12 +33,10 @@ core = { group = "androidx.core", name = "core", version.ref = "core" }
 lifecycle-viewmodel = { group = "androidx.lifecycle", name = "lifecycle-viewmodel", version.ref = "lifecycle" }
 lifecycle-livedata = { group = "androidx.lifecycle", name = "lifecycle-livedata", version.ref = "lifecycle" }
 
-# yt-dlp engine. The `ffmpeg` and `aria2c` companion modules are deliberately NOT
-# included: ffmpeg alone is ~33 MB per ABI and is only needed for transcoding and
-# tag writing, neither of which this app does (see docs/PLAYLIST_FORMAT.md).
 youtubedl-android = { group = "io.github.junkfood02.youtubedl-android", name = "library", version.ref = "youtubedl" }
 
-# android.jar stubs org.json and every method throws, so JVM unit tests need the real thing.
+jaudiotagger = { group = "com.github.Kaned1as", name = "jaudiotagger", version.ref = "jaudiotagger" }
+
 json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]

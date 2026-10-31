@@ -54,7 +54,8 @@ tests rather than instrumentation tests.
 | `Ytdlp` | Java-facing wrapper over the Kotlin bindings. The only file that touches them. |
 | `PlaylistResolver` | Playlist URL to track list, via `--flat-playlist --dump-single-json`. |
 | `TrackNaming` | Guesses artist and title from the video title and channel. |
-| `DownloadManager` | The work queue: parallel workers, debounced writes, progress fan-out. |
+| `AudioTags` | Clears standard tags and writes title and artist with the Kaned1as jaudiotagger fork. |
+| `DownloadManager` | The work queue: parallel workers, per-track cancel, debounced writes, progress fan-out. |
 | `Settings` | Parallelism and request delay, in SharedPreferences. |
 
 ### `ui/` - Material 3 views
@@ -201,16 +202,19 @@ spoofing a desktop user agent, so an import path for a `cookies.txt` exported fr
 is a worthwhile fallback. Note that PO tokens no longer reliably bypass the bot check, so cookies
 plus a residential IP is the mechanism that actually works.
 
-### Adding tags
+### Tags
 
-`TrackActivity` already reads embedded artwork with `MediaMetadataRetriever.getEmbeddedPicture()`,
-so files tagged elsewhere show a cover today. Writing is still missing, including `Swap thumbnail`.
+`TrackActivity` reads embedded artwork with `MediaMetadataRetriever.getEmbeddedPicture()`, so files
+tagged elsewhere show a cover today. `Swap recording -> From file` clears the standard tags and
+writes `TITLE` and `ARTIST` through `AudioTags`, which wraps the Kaned1as jaudiotagger fork. The
+file is tagged in app cache because the tagger needs a real `File`, then copied into the SAF
+folder. Artwork is left untouched. Copying artwork is avoided because the Android fork's artwork
+writer uses `javax.imageio`, which Android does not ship.
 
-Slot a tagger in after `PlaylistStore.importAudio` in `DownloadManager.runOne`, while the file is
-still in the temp directory and reachable as a real `File`. jaudiotagger's Android fork handles
-M4A and artwork in about 1 MB; Opus support is better in the Kaned1as fork. Thumbnails need
-`--write-thumbnail` on the request, then `BitmapFactory` to decode the webp and re-compress to
-JPEG - still no ffmpeg.
+Downloads still arrive untagged. To change that, run the same tagger on the temp file in
+`DownloadManager.runOne` before `PlaylistStore.importAudio` copies it into SAF. Writing embedded
+artwork, including `Swap thumbnail`, is still missing. Thumbnails need `--write-thumbnail` on the
+request, then `BitmapFactory` to decode the webp and re-compress to JPEG - still no ffmpeg.
 
 ### Supporting other sites
 

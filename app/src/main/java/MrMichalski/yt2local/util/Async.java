@@ -61,6 +61,8 @@ public final class Async {
                 result = new Result<>(work.call(), null);
             } catch (Exception e) {
                 result = new Result<>(null, e);
+            } catch (LinkageError e) {
+                result = new Result<>(null, new RuntimeException(e));
             }
             Result<T> delivered = result;
             MAIN.post(() -> then.accept(delivered));

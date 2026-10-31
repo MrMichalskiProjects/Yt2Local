@@ -79,18 +79,37 @@ The audio file on disk is not renamed yet.
 Sets the track to pending, enqueues it through `DownloadManager`, and starts `DownloadService`.
 Works for pending, failed and missing tracks.
 
+### Cancel download
+
+Visible while the track is downloading. `DownloadManager.cancel` marks the track pending again and
+cancels its yt-dlp process. Queued downloads for the track are skipped.
+
 ### Swap recording
 
 A chooser offers `From URL` or `From file`.
 
 - **From URL** writes the new URL to `track.url`, marks the track pending and enqueues it. The old
   audio stays on disk until the new download succeeds.
-- **From file** picks an audio document and copies it into the playlist folder under a temporary
-  `swap-<videoId>.<ext>` name, outside the playlist lock. Only after the copy succeeds is the old
-  file deleted (a missing old file is fine) and the copy renamed to the canonical track name. If the
-  copy fails the old file is untouched. `format` becomes null; `bytes`, `downloadedAt` and
-  `durationSec` (when readable) are updated, and the track becomes downloaded. The extension comes
-  from the display name, falling back to the document's MIME type, then `m4a`.
+- **From file** picks an audio document and copies it to an app cache file. All standard tags are
+  cleared, then `TITLE` and `ARTIST` are set to the track values through `AudioTags`. Artwork is
+  left as-is, so the new file keeps its own. The tagged file is copied into the playlist folder
+  under a temporary
+  `swap-<videoId>.<ext>` name, outside the playlist lock.
+  Only after the copy succeeds is the old file moved into `trash/` (a missing old file is fine) and
+  the copy renamed to the canonical track name. If tagging or copying fails the old file is
+  untouched. `format` becomes null; `bytes`, `downloadedAt` and `durationSec` (when readable) are
+  updated, and the track becomes downloaded. The extension comes from the display name, falling
+  back to the document's MIME type, then `m4a`. Formats without tagger support, such as WebM, are
+  rejected.
+
+After a swap that replaced an existing recording, a dialog offers:
+
+- **Move to trash**: leave the old file in `trash/`. It will not be deleted automatically.
+- **Delete permanently**: delete the trashed copy.
+- **Revert recording swap**: delete the new file, restore the old file from `trash/`, and restore
+  the track fields `file`, `bytes`, `format`, `durationSec`, `downloadedAt`, `state` and `error`.
+
+Dismissing the dialog keeps the old file in `trash/`.
 
 ### Forget
 

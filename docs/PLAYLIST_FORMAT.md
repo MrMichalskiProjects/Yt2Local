@@ -93,20 +93,31 @@ thing they can change. On every open, `PlaylistReconciler` compares the two and:
 ## Audio
 
 Files are whatever YouTube's best audio-only stream is, copied byte for byte with no re-encode:
-usually Opus around 160 kbps in a `.opus` container, sometimes AAC around 128 kbps in `.m4a`.
+usually Opus around 160 kbps in a `.opus` container, sometimes AAC around 128 kbps in a `.m4a`.
 
 There is deliberately no transcoding step and no MP3 option. YouTube never serves MP3, so
 producing one would mean decoding lossy audio and re-encoding it to a different lossy codec, which
 loses quality and takes real CPU time on a phone. Skipping it also drops the ffmpeg dependency,
-worth roughly 33 MB per ABI — most of the APK.
+worth roughly 33 MB per ABI, most of the APK.
 
 The consequence is that **audio files carry no embedded tags when Yt2Local downloads them**.
 Metadata lives in the JSON and in the m3u8's `#EXTINF` lines. Players reading the playlist show
 proper names; players reading the bare directory fall back to the file name, which is why files
-are named `NNN - Artist - Title.ext`. Adding tag writing later needs only a pure-Java tagger such
-as jaudiotagger (~1 MB), not ffmpeg.
+are named `NNN - Artist - Title.ext`.
+
+Swapping the recording from a local file does write tags. The chosen file is copied to cache, all
+standard tags are cleared, and then `TITLE` and `ARTIST` are set to the track values with the
+pure-Java Kaned1as jaudiotagger fork. The tagged file is then copied into the playlist folder.
+Artwork is left untouched. Artwork is not copied from the replaced file because jaudiotagger's
+Android fork uses `javax.imageio`, which does not exist on Android.
 
 The per-track view reads embedded artwork when a file already has it.
+
+## Trash
+
+Swapping a recording from a local file moves the replaced audio into a `trash/` subfolder before
+the new file takes its place. A dialog then offers to keep it there, delete it permanently, or
+revert the swap. Kept files are not removed automatically.
 
 ## Compatibility notes
 

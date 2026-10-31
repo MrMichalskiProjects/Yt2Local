@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -51,6 +53,7 @@ public final class DownloadManager {
             });
 
     private final Map<String, Session> sessions = new LinkedHashMap<>();
+    private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final AtomicInteger queued = new AtomicInteger();
     private final AtomicInteger active = new AtomicInteger();
     private final AtomicLong generation = new AtomicLong();
@@ -170,7 +173,7 @@ public final class DownloadManager {
     }
 
     private void runTask(Playlist playlist, Track track, long gen) {
-        if (gen != generation.get()) {
+        if (gen != generation.get() || cancelled.remove(processId(playlist, track))) {
             skipTask(playlist, track);
             return;
         }
@@ -197,8 +200,29 @@ public final class DownloadManager {
         notifyQueue();
     }
 
+    public void cancel(Playlist playlist, Track track) {
+        Playlist shared = attach(playlist);
+        Track t = shared.findByVideoId(track.videoId);
+        if (t == null) return;
+
+        String pid = processId(shared, t);
+        synchronized (shared) {
+            if (t.state != TrackState.DOWNLOADING) return;
+            cancelled.add(pid);
+            t.state = TrackState.PENDING;
+            t.error = null;
+        }
+
+        Ytdlp.cancel(pid);
+        markDirty(shared);
+        notifyFinished(shared.folderUri, t.videoId, TrackState.PENDING, null);
+        notifyQueue();
+        writer.execute(this::flushDirty);
+    }
+
     public void cancelAll() {
         generation.incrementAndGet();
+        cancelled.clear();
         synchronized (this) {
             for (Session s : sessions.values()) {
                 synchronized (s.playlist) {
@@ -218,6 +242,18 @@ public final class DownloadManager {
 
     private void runOne(Playlist playlist, Track track) {
         String pid = processId(playlist, track);
+        if (cancelled.remove(pid)) {
+            synchronized (playlist) {
+                if (track.state == TrackState.DOWNLOADING) {
+                    track.state = TrackState.PENDING;
+                    track.error = null;
+                }
+            }
+            markDirty(playlist);
+            notifyFinished(playlist.folderUri, track.videoId, TrackState.PENDING, null);
+            return;
+        }
+
         File temp = new File(new File(appContext.getCacheDir(), "dl"), pid);
         TrackState result = TrackState.FAILED;
         String error = null;
@@ -271,6 +307,7 @@ public final class DownloadManager {
                 }
             }
             markDirty(playlist);
+            cancelled.remove(pid);
             deleteRecursively(temp);
             notifyFinished(playlist.folderUri, track.videoId, result, error);
             if (!isBusy()) {

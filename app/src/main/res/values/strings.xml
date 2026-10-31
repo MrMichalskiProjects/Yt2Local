@@ -49,6 +49,7 @@
     <string name="track_author">Author</string>
     <string name="swap_name_and_author">Swap name and author</string>
     <string name="download">Download</string>
+    <string name="cancel_download">Cancel download</string>
     <string name="swap_recording">Swap recording</string>
     <string name="swap_thumbnail">Swap thumbnail</string>
     <string name="swap_from_url">From URL</string>
@@ -57,6 +58,16 @@
     <string name="swap_url_invalid">Enter a URL first</string>
     <string name="swap_failed">Could not swap the recording: %1$s</string>
     <string name="swap_done">Recording swapped</string>
+    <string name="swap_old_recording_title">Old recording</string>
+    <string name="swap_old_recording_message">Old recording is currently in /trash, decide what happens to it.</string>
+    <string name="swap_move_to_trash">Keep it in trash</string>
+    <string name="swap_trash_note">Files in /trash are not deleted automatically.</string>
+    <string name="swap_delete_permanently">Delete permanently</string>
+    <string name="swap_revert">Revert recording swap</string>
+    <string name="swap_reverted">Recording swap reverted</string>
+    <string name="swap_revert_failed">Could not revert the swap: %1$s</string>
+    <string name="swap_delete_failed">Could not delete the old recording: %1$s</string>
+    <string name="tags_unsupported">Cannot update embedded tags for .%1$s files</string>
     <string name="forget_track">Forget</string>
     <string name="forget_done">Forgotten</string>
     <string name="forget_failed">Could not forget the track: %1$s</string>

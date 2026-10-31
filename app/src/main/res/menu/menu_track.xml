@@ -14,6 +14,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_cancel_download"
+        android:title="@string/cancel_download"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_swap_recording"
         android:title="@string/swap_recording"
         app:showAsAction="never" />
