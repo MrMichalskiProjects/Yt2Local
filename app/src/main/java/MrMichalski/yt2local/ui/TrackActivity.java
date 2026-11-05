@@ -3,13 +3,16 @@ package MrMichalski.yt2local.ui;
 import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.view.GestureDetector;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
@@ -31,7 +34,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 import MrMichalski.yt2local.R;
 import MrMichalski.yt2local.databinding.ActivityTrackBinding;
@@ -55,12 +60,15 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     private static final String EXTRA_VIDEO_ID = "videoId";
 
     static final String RESULT_VIDEO_ID = "resultVideoId";
+    static final String RESULT_CHANGED_IDS = "resultChangedIds";
     static final String RESULT_REMOVED = "resultRemoved";
     static final String RESULT_POSITION = "resultPosition";
 
     private static final String STATE_CHANGED = "changed";
+    private static final String STATE_CHANGED_IDS = "changedIds";
 
     private static final int COVER_ART_DP = 280;
+    private static final int SWIPE_DP = 80;
 
     private ActivityTrackBinding binding;
 
@@ -71,6 +79,11 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     @Nullable private Track track;
     private float progressPercent = -1f;
     private boolean changed;
+    private final Set<String> changedIds = new LinkedHashSet<>();
+
+    private GestureDetector gestureDetector;
+
+    private boolean animating;
 
     @Nullable private Uri pendingSwap;
     @Nullable private SwapResult pendingSwapResult;
@@ -109,8 +122,31 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.toolbar.setOnMenuItemClickListener(this::onMenu);
 
-        if (savedInstanceState != null && savedInstanceState.getBoolean(STATE_CHANGED)) {
-            markChanged();
+        gestureDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(MotionEvent e) {
+                return true;
+            }
+
+            @Override
+            public boolean onFling(@Nullable MotionEvent e1, @Nullable MotionEvent e2,
+                                   float velocityX, float velocityY) {
+                if (e1 == null || e2 == null) return false;
+
+                float dx = e2.getX() - e1.getX();
+                float dy = e2.getY() - e1.getY();
+                float threshold = SWIPE_DP * getResources().getDisplayMetrics().density;
+                if (Math.abs(dx) < threshold || Math.abs(dx) <= Math.abs(dy)) return false;
+
+                moveTrack(dx < 0 ? 1 : -1);
+                return true;
+            }
+        });
+
+        if (savedInstanceState != null) {
+            String[] ids = savedInstanceState.getStringArray(STATE_CHANGED_IDS);
+            if (ids != null) Collections.addAll(changedIds, ids);
+            if (savedInstanceState.getBoolean(STATE_CHANGED)) markChanged();
         }
 
         DownloadManager.get(this).addListener(this);
@@ -121,6 +157,13 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     protected void onSaveInstanceState(Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_CHANGED, changed);
+        outState.putStringArray(STATE_CHANGED_IDS, changedIds.toArray(new String[0]));
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (gestureDetector != null) gestureDetector.onTouchEvent(ev);
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override
@@ -130,9 +173,15 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     }
 
     private void markChanged() {
+        markChanged(videoId);
+    }
+
+    private void markChanged(@Nullable String id) {
         changed = true;
+        if (id != null) changedIds.add(id);
         Intent data = new Intent();
-        data.putExtra(RESULT_VIDEO_ID, videoId);
+        data.putExtra(RESULT_VIDEO_ID, id != null ? id : videoId);
+        data.putExtra(RESULT_CHANGED_IDS, changedIds.toArray(new String[0]));
         data.putExtra(RESULT_REMOVED, false);
         setResult(RESULT_OK, data);
     }
@@ -140,6 +189,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     private void markRemoved(int position) {
         Intent data = new Intent();
         data.putExtra(RESULT_VIDEO_ID, videoId);
+        data.putExtra(RESULT_CHANGED_IDS, changedIds.toArray(new String[0]));
         data.putExtra(RESULT_REMOVED, true);
         data.putExtra(RESULT_POSITION, position);
         setResult(RESULT_OK, data);
@@ -174,6 +224,53 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 swapFromFile(source);
             }
         });
+    }
+
+    private void moveTrack(int delta) {
+        final Playlist p = playlist;
+        if (p == null || animating) return;
+
+        final Track next;
+        synchronized (p) {
+            int index = p.tracks.indexOf(track);
+            if (index < 0) return;
+            int target = index + delta;
+            if (target < 0 || target >= p.tracks.size()) return;
+            next = p.tracks.get(target);
+        }
+
+        if (next == null || next == track) return;
+
+        animating = true;
+        int width = binding.content.getWidth();
+        if (width <= 0) {
+            width = Math.round(320 * getResources().getDisplayMetrics().density);
+        }
+        final float outX = delta > 0 ? -width : width;
+        final float inX = -outX;
+
+        binding.content.animate()
+                .translationX(outX)
+                .alpha(0f)
+                .setDuration(160)
+                .withEndAction(() -> {
+                    videoId = next.videoId;
+                    track = next;
+                    progressPercent = -1f;
+                    pendingSwap = null;
+                    render();
+                    loadArtwork();
+                    invalidateOptionsMenu();
+                    binding.scroll.scrollTo(0, 0);
+
+                    binding.content.setTranslationX(inX);
+                    binding.content.setAlpha(0f);
+                    binding.content.animate()
+                            .translationX(0f)
+                            .alpha(1f)
+                            .setDuration(180)
+                            .withEndAction(() -> animating = false);
+                });
     }
 
     private void render() {
@@ -254,42 +351,108 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         if (t == null || p == null) return;
 
         binding.coverArt.setImageResource(R.drawable.ic_track_placeholder);
-        if (t.file == null) return;
+        if (t.file == null) {
+            prefetchNeighbors();
+            return;
+        }
 
         final String file = t.file;
         final String folder = p.folderUri;
+        final String key = CoverArtCache.key(folder, file);
+        Bitmap cached = CoverArtCache.get(key);
+        if (cached != null) {
+            binding.coverArt.setImageBitmap(cached);
+            prefetchNeighbors();
+            return;
+        }
+
+        if (!CoverArtCache.beginLoad(key)) {
+            prefetchNeighbors();
+            return;
+        }
+
         final Context ctx = getApplicationContext();
         final int target = Math.round(COVER_ART_DP * getResources().getDisplayMetrics().density);
 
-        Async.io(() -> {
-            Uri doc = Saf.findChild(ctx, Uri.parse(folder), file);
-            if (doc == null) return null;
-
-            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-            try {
-                retriever.setDataSource(ctx, doc);
-                byte[] art = retriever.getEmbeddedPicture();
-                if (art == null || art.length == 0) return null;
-
-                BitmapFactory.Options bounds = new BitmapFactory.Options();
-                bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(art, 0, art.length, bounds);
-
-                BitmapFactory.Options options = new BitmapFactory.Options();
-                options.inSampleSize = sampleSize(bounds, target);
-                return BitmapFactory.decodeByteArray(art, 0, art.length, options);
-            } catch (Exception e) {
-                return null;
-            } finally {
-                retriever.release();
+        Async.io(() -> loadCoverArtBitmap(ctx, folder, file, target), result -> {
+            CoverArtCache.endLoad(key);
+            if (result.ok() && result.value != null) {
+                CoverArtCache.put(key, result.value);
             }
-        }, result -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (!result.ok() || result.value == null) return;
-            Track current = track;
-            if (current == null || !file.equals(current.file)) return;
-            binding.coverArt.setImageBitmap(result.value);
+            if (!isFinishing() && !isDestroyed()
+                    && result.ok() && result.value != null) {
+                Track current = track;
+                if (current != null && file.equals(current.file)) {
+                    binding.coverArt.setImageBitmap(result.value);
+                }
+            }
+            prefetchNeighbors();
         });
+    }
+
+    private void prefetchNeighbors() {
+        final Playlist p = playlist;
+        if (p == null) return;
+
+        int index;
+        synchronized (p) {
+            index = p.tracks.indexOf(track);
+        }
+        if (index < 0) return;
+
+        prefetchCoverArt(p, index - 1);
+        prefetchCoverArt(p, index + 1);
+    }
+
+    private void prefetchCoverArt(Playlist p, int index) {
+        final Track neighbor;
+        synchronized (p) {
+            if (index < 0 || index >= p.tracks.size()) return;
+            neighbor = p.tracks.get(index);
+        }
+        if (neighbor.file == null) return;
+
+        final String folder = p.folderUri;
+        final String file = neighbor.file;
+        final String key = CoverArtCache.key(folder, file);
+        if (CoverArtCache.get(key) != null || !CoverArtCache.beginLoad(key)) return;
+
+        final Context ctx = getApplicationContext();
+        final int target = Math.round(COVER_ART_DP * getResources().getDisplayMetrics().density);
+        Async.io(() -> loadCoverArtBitmap(ctx, folder, file, target), result -> {
+            CoverArtCache.endLoad(key);
+            if (result.ok() && result.value != null) {
+                CoverArtCache.put(key, result.value);
+            }
+        });
+    }
+
+    private static Bitmap loadCoverArtBitmap(Context ctx, String folder,
+                                             String file, int target) {
+        Uri doc = Saf.findChild(ctx, Uri.parse(folder), file);
+        if (doc == null) return null;
+
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            retriever.setDataSource(ctx, doc);
+            byte[] art = retriever.getEmbeddedPicture();
+            if (art == null || art.length == 0) return null;
+
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(art, 0, art.length, bounds);
+
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sampleSize(bounds, target);
+            return BitmapFactory.decodeByteArray(art, 0, art.length, options);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            try {
+                retriever.release();
+            } catch (IOException ignored) {
+            }
+        }
     }
 
     private static int sampleSize(BitmapFactory.Options bounds, int target) {
@@ -402,7 +565,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.save_failed, result.message()));
                 return;
             }
-            markChanged();
+            markChanged(t.videoId);
             render();
         });
     }
@@ -492,6 +655,10 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     }
 
     private void swapCoverArtFromFile(Uri source) {
+        final Playlist p = playlist;
+        final Track t = track;
+        if (p == null || t == null) return;
+        final String id = t.videoId;
         final Context ctx = getApplicationContext();
         binding.loading.setVisibility(View.VISIBLE);
 
@@ -505,23 +672,27 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             if (mime == null || !mime.startsWith("image/")) {
                 mime = imageMime(displayName(ctx, source));
             }
-            writeArtwork(ctx, image, mime);
+            writeArtwork(ctx, p, t, image, mime);
             return true;
-        }, result -> finishCoverArtSwap(result));
+        }, result -> finishCoverArtSwap(id, result));
     }
 
     private void swapCoverArtFromUrl(String url) {
+        final Playlist p = playlist;
+        final Track t = track;
+        if (p == null || t == null) return;
+        final String id = t.videoId;
         final Context ctx = getApplicationContext();
         binding.loading.setVisibility(View.VISIBLE);
 
         Async.io(() -> {
             ImageData image = downloadImage(url);
-            writeArtwork(ctx, image.bytes, image.mime);
+            writeArtwork(ctx, p, t, image.bytes, image.mime);
             return true;
-        }, this::finishCoverArtSwap);
+        }, result -> finishCoverArtSwap(id, result));
     }
 
-    private void finishCoverArtSwap(Async.Result<Boolean> result) {
+    private void finishCoverArtSwap(String id, Async.Result<Boolean> result) {
         if (isFinishing() || isDestroyed()) return;
         binding.loading.setVisibility(View.GONE);
         if (!result.ok()) {
@@ -529,15 +700,14 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     getString(R.string.cover_art_swap_failed, result.message()));
             return;
         }
-        markChanged();
-        loadArtwork();
+        markChanged(id);
+        CoverArtCache.clear();
+        if (id.equals(videoId)) loadArtwork();
         Snackbars.show(binding.getRoot(), getString(R.string.cover_art_swap_done));
     }
 
-    private void writeArtwork(Context ctx, byte[] image, String mime) throws Exception {
-        final Playlist p = playlist;
-        final Track t = track;
-        if (p == null || t == null) throw new IOException("track not loaded");
+    private void writeArtwork(Context ctx, Playlist p, Track t, byte[] image, String mime)
+            throws Exception {
         if (t.file == null) throw new IOException(ctx.getString(R.string.cover_art_not_downloaded));
 
         String extension = FileNames.extensionOf(t.file, "m4a");
@@ -799,6 +969,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 return;
             }
             render();
+            CoverArtCache.clear();
             loadArtwork();
             if (result.value == null) {
                 Snackbars.show(binding.getRoot(), getString(R.string.swap_done));
@@ -858,6 +1029,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         final Playlist p = playlist;
         final Track t = track;
         if (p == null || t == null) return;
+        final String id = t.videoId;
 
         binding.loading.setVisibility(View.VISIBLE);
         final Context ctx = getApplicationContext();
@@ -908,8 +1080,9 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.swap_revert_failed, result.message()));
                 return;
             }
-            markChanged();
+            markChanged(id);
             render();
+            CoverArtCache.clear();
             loadArtwork();
             Snackbars.show(binding.getRoot(), getString(R.string.swap_reverted));
         });
@@ -1076,6 +1249,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         invalidateOptionsMenu();
         if (state == TrackState.DOWNLOADED) {
             markChanged();
+            CoverArtCache.clear();
             loadArtwork();
         }
     }

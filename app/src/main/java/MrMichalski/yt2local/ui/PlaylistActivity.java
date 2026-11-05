@@ -43,13 +43,15 @@ public class PlaylistActivity extends AppCompatActivity
                 if (adapter != null && result.getData() != null) {
                     Intent data = result.getData();
                     String videoId = data.getStringExtra(TrackActivity.RESULT_VIDEO_ID);
+                    String[] changedIds = data.getStringArrayExtra(TrackActivity.RESULT_CHANGED_IDS);
                     boolean removed = data.getBooleanExtra(TrackActivity.RESULT_REMOVED, false);
                     int position = data.getIntExtra(TrackActivity.RESULT_POSITION, -1);
-                    if (removed) {
-                        adapter.notifyTrackRemoved(position);
+                    if (changedIds != null) {
+                        for (String id : changedIds) adapter.notifyTrackChanged(id);
                     } else if (videoId != null) {
                         adapter.notifyTrackChanged(videoId);
                     }
+                    if (removed) adapter.notifyTrackRemoved(position);
                 }
                 refreshRegistryCounts();
                 if (playlist != null) {

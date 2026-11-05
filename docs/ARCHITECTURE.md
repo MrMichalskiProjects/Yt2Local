@@ -68,6 +68,7 @@ tests rather than instrumentation tests.
 | `PlaylistActivity` | Track list and drag reorder; opens the per-track view. |
 | `TrackActivity` | One track: artwork, metadata, download, swap, forget, delete. |
 | `PlaylistSessions` | Returns the attached playlist, or loads and attaches one. |
+| `CoverArtCache` | In-memory LRU cache for decoded per-track cover art. |
 | `SettingsActivity` | The two sliders and the yt-dlp updater. |
 | `DownloadService` | Foreground service that keeps the queue alive. |
 | `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. |

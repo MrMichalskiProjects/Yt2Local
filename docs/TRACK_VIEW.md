@@ -24,6 +24,14 @@ Everything below the toolbar is centred on the X axis in a scroll view:
   downloading.
 - `Origin: unavailable` is a literal placeholder. Origin data is not implemented.
 
+Horizontal swipes move through the playlist. Swipe left goes to the next track, swipe right to the
+previous one. At the first or last track the gesture does nothing. Vertical scrolling is unaffected
+because the fling is only accepted when horizontal movement dominates.
+
+The current content slides out and the next track slides in. Cover art for the previous and next
+tracks is prefetched into `CoverArtCache`, an in-memory `LruCache`, so the incoming cover usually
+appears immediately.
+
 Actions are in the toolbar overflow menu, not in the body:
 
 | Item | Visible when |
