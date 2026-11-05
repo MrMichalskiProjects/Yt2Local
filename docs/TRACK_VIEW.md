@@ -8,7 +8,7 @@ and replaces the old options dialog.
 Everything below the toolbar is centred on the X axis in a scroll view:
 
 ```
-[ thumbnail placeholder or embedded artwork ]
+[ cover art placeholder or embedded artwork ]
               Track name
               Author
          Origin: unavailable
@@ -16,7 +16,7 @@ Everything below the toolbar is centred on the X axis in a scroll view:
         progress bar
 ```
 
-- The thumbnail is a 180dp square. It is read from the audio file's embedded artwork.
+- The cover art is a 280dp square. It is read from the audio file's embedded artwork.
 - The placeholder is a single vector: a square outline with an X. There is no per-track artwork
   data in the model and no sidecar file.
 - Status text shows `Downloading...`, `Not downloaded`, `Failed: ...` or `File missing`.
@@ -47,7 +47,7 @@ Mutations still use `synchronized (playlist)`, matching the rest of the app.
 Artwork is read with `MediaMetadataRetriever.getEmbeddedPicture()` from the SAF document URI of the
 audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the 180dp view.
 
-No `thumbnail` field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
+No cover-art field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
 to the audio.
 
 Consequences:
@@ -56,8 +56,9 @@ Consequences:
   because yt-dlp only embeds it with `--embed-thumbnail`, which is not enabled.
 - Opus and WebM support for embedded pictures varies by Android version. A null result is handled
   by the placeholder.
-- `Swap thumbnail` is not implemented. Writing artwork means rewriting the audio container, which
-  needs a tagger. Reading is enough for this step.
+- `Swap cover art` rewrites the artwork in the audio file through `AudioTags` and
+  `AndroidArtwork`. It works for MP3, M4A, FLAC and Ogg Opus. WebM is rejected because
+  jaudiotagger cannot read the container.
 
 ## Editing name and author
 
@@ -129,6 +130,5 @@ the cached library counts.
 - Renaming the audio file when name or author changes.
 - Moving forgotten audio into `forgotten/`.
 - Origin text and metadata.
-- Automatic thumbnail fetching from YouTube.
-- `Swap thumbnail` and writing embedded artwork.
+- Automatic cover art fetching from YouTube.
 - Appending tracks to another playlist.

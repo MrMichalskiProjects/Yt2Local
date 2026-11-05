@@ -39,7 +39,7 @@
     <string name="save">Save</string>
 
     <string name="track_view_title">Track</string>
-    <string name="track_thumbnail">Track thumbnail</string>
+    <string name="track_cover_art">Track cover art</string>
     <string name="track_origin_unavailable">Origin: unavailable</string>
     <string name="track_unknown_artist">Unknown artist</string>
     <string name="track_untitled">Untitled</string>
@@ -51,7 +51,11 @@
     <string name="download">Download</string>
     <string name="cancel_download">Cancel download</string>
     <string name="swap_recording">Swap recording</string>
-    <string name="swap_thumbnail">Swap thumbnail</string>
+    <string name="swap_cover_art">Swap cover art</string>
+    <string name="cover_art_url_hint">Cover art URL</string>
+    <string name="cover_art_not_downloaded">Can\'t swap cover art on nonexistent recording (file missing)</string>
+    <string name="cover_art_swap_done">Cover art swapped</string>
+    <string name="cover_art_swap_failed">Could not swap the cover art: %1$s</string>
     <string name="swap_from_url">From URL</string>
     <string name="swap_from_file">From file</string>
     <string name="recording_url_hint">Audio URL</string>

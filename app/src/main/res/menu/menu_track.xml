@@ -24,8 +24,8 @@
         app:showAsAction="never" />
 
     <item
-        android:id="@+id/action_swap_thumbnail"
-        android:title="@string/swap_thumbnail"
+        android:id="@+id/action_swap_cover_art"
+        android:title="@string/swap_cover_art"
         app:showAsAction="never" />
 
     <item

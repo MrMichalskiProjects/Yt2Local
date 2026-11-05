@@ -54,7 +54,8 @@ tests rather than instrumentation tests.
 | `Ytdlp` | Java-facing wrapper over the Kotlin bindings. The only file that touches them. |
 | `PlaylistResolver` | Playlist URL to track list, via `--flat-playlist --dump-single-json`. |
 | `TrackNaming` | Guesses artist and title from the video title and channel. |
-| `AudioTags` | Clears standard tags and writes title and artist with the Kaned1as jaudiotagger fork. |
+| `AudioTags` | Clears standard tags and writes title, artist and artwork with the Kaned1as jaudiotagger fork. |
+| `AndroidArtwork` | Jaudiotagger artwork implementation using `BitmapFactory` instead of `javax.imageio`. |
 | `DownloadManager` | The work queue: parallel workers, per-track cancel, debounced writes, progress fan-out. |
 | `Settings` | Parallelism and request delay, in SharedPreferences. |
 
@@ -208,13 +209,16 @@ plus a residential IP is the mechanism that actually works.
 tagged elsewhere show a cover today. `Swap recording -> From file` clears the standard tags and
 writes `TITLE` and `ARTIST` through `AudioTags`, which wraps the Kaned1as jaudiotagger fork. The
 file is tagged in app cache because the tagger needs a real `File`, then copied into the SAF
-folder. Artwork is left untouched. Copying artwork is avoided because the Android fork's artwork
-writer uses `javax.imageio`, which Android does not ship.
+folder. `Swap cover art` uses the same flow and writes artwork through `AndroidArtwork`.
+
+`AndroidArtwork` replaces the fork's `StandardArtwork` image handling with `BitmapFactory`, because
+`StandardArtwork` calls `javax.imageio`, which Android does not ship. Formats jaudiotagger supports
+work; WebM is rejected.
 
 Downloads still arrive untagged. To change that, run the same tagger on the temp file in
-`DownloadManager.runOne` before `PlaylistStore.importAudio` copies it into SAF. Writing embedded
-artwork, including `Swap thumbnail`, is still missing. Thumbnails need `--write-thumbnail` on the
-request, then `BitmapFactory` to decode the webp and re-compress to JPEG - still no ffmpeg.
+`DownloadManager.runOne` before `PlaylistStore.importAudio` copies it into SAF. Cover art needs
+`--write-thumbnail` on the request, then `BitmapFactory` to decode the webp and re-compress to
+JPEG - still no ffmpeg.
 
 ### Supporting other sites
 

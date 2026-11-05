@@ -22,11 +22,14 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Collections;
 import java.util.Map;
 
@@ -57,7 +60,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
     private static final String STATE_CHANGED = "changed";
 
-    private static final int THUMBNAIL_DP = 280;
+    private static final int COVER_ART_DP = 280;
 
     private ActivityTrackBinding binding;
 
@@ -80,6 +83,11 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 } else {
                     swapFromFile(uri);
                 }
+            });
+
+    private final ActivityResultLauncher<String[]> pickImage = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null) swapCoverArtFromFile(uri);
             });
 
     public static Intent intent(Context ctx, String folderUri, String videoId) {
@@ -245,13 +253,13 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         Playlist p = playlist;
         if (t == null || p == null) return;
 
-        binding.thumbnail.setImageResource(R.drawable.ic_track_placeholder);
+        binding.coverArt.setImageResource(R.drawable.ic_track_placeholder);
         if (t.file == null) return;
 
         final String file = t.file;
         final String folder = p.folderUri;
         final Context ctx = getApplicationContext();
-        final int target = Math.round(THUMBNAIL_DP * getResources().getDisplayMetrics().density);
+        final int target = Math.round(COVER_ART_DP * getResources().getDisplayMetrics().density);
 
         Async.io(() -> {
             Uri doc = Saf.findChild(ctx, Uri.parse(folder), file);
@@ -280,7 +288,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             if (!result.ok() || result.value == null) return;
             Track current = track;
             if (current == null || !file.equals(current.file)) return;
-            binding.thumbnail.setImageBitmap(result.value);
+            binding.coverArt.setImageBitmap(result.value);
         });
     }
 
@@ -306,7 +314,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 .setVisible(t != null && !downloaded && !downloading);
         menu.findItem(R.id.action_cancel_download).setVisible(downloading);
         menu.findItem(R.id.action_swap_recording).setVisible(downloaded);
-        menu.findItem(R.id.action_swap_thumbnail).setVisible(downloaded);
+        menu.findItem(R.id.action_swap_cover_art).setVisible(downloaded);
         menu.findItem(R.id.action_forget).setVisible(t != null && !downloading);
         menu.findItem(R.id.action_delete_track).setVisible(t != null && !downloading);
         return super.onPrepareOptionsMenu(menu);
@@ -330,8 +338,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             showSwapChooser();
             return true;
         }
-        if (id == R.id.action_swap_thumbnail) {
-            showSwapThumbnailChooser();
+        if (id == R.id.action_swap_cover_art) {
+            showSwapCoverArtChooser();
             return true;
         }
         if (id == R.id.action_forget) {
@@ -446,16 +454,189 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 .show();
     }
 
-    private void showSwapThumbnailChooser() {
+    private void showSwapCoverArtChooser() {
         String[] options = {
                 getString(R.string.swap_from_url),
                 getString(R.string.swap_from_file),
         };
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.swap_thumbnail)
+                .setTitle(R.string.swap_cover_art)
                 .setItems(options, (d, which) -> {
+                    if (which == 0) {
+                        showCoverArtUrlDialog();
+                    } else {
+                        pickImage.launch(new String[]{"image/*"});
+                    }
                 })
                 .show();
+    }
+
+    private void showCoverArtUrlDialog() {
+        DialogSingleInputBinding dialog = DialogSingleInputBinding.inflate(getLayoutInflater());
+        dialog.inputLayout.setHint(getString(R.string.cover_art_url_hint));
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.swap_cover_art)
+                .setView(dialog.getRoot())
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, (d, which) -> {
+                    String url = dialog.input.getText() == null
+                            ? "" : dialog.input.getText().toString().trim();
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                        Snackbars.show(binding.getRoot(), getString(R.string.swap_url_invalid));
+                        return;
+                    }
+                    swapCoverArtFromUrl(url);
+                })
+                .show();
+    }
+
+    private void swapCoverArtFromFile(Uri source) {
+        final Context ctx = getApplicationContext();
+        binding.loading.setVisibility(View.VISIBLE);
+
+        Async.io(() -> {
+            byte[] image;
+            try (InputStream in = ctx.getContentResolver().openInputStream(source)) {
+                if (in == null) throw new IOException("cannot read " + source);
+                image = readAll(in);
+            }
+            String mime = ctx.getContentResolver().getType(source);
+            if (mime == null || !mime.startsWith("image/")) {
+                mime = imageMime(displayName(ctx, source));
+            }
+            writeArtwork(ctx, image, mime);
+            return true;
+        }, result -> finishCoverArtSwap(result));
+    }
+
+    private void swapCoverArtFromUrl(String url) {
+        final Context ctx = getApplicationContext();
+        binding.loading.setVisibility(View.VISIBLE);
+
+        Async.io(() -> {
+            ImageData image = downloadImage(url);
+            writeArtwork(ctx, image.bytes, image.mime);
+            return true;
+        }, this::finishCoverArtSwap);
+    }
+
+    private void finishCoverArtSwap(Async.Result<Boolean> result) {
+        if (isFinishing() || isDestroyed()) return;
+        binding.loading.setVisibility(View.GONE);
+        if (!result.ok()) {
+            Snackbars.show(binding.getRoot(),
+                    getString(R.string.cover_art_swap_failed, result.message()));
+            return;
+        }
+        markChanged();
+        loadArtwork();
+        Snackbars.show(binding.getRoot(), getString(R.string.cover_art_swap_done));
+    }
+
+    private void writeArtwork(Context ctx, byte[] image, String mime) throws Exception {
+        final Playlist p = playlist;
+        final Track t = track;
+        if (p == null || t == null) throw new IOException("track not loaded");
+        if (t.file == null) throw new IOException(ctx.getString(R.string.cover_art_not_downloaded));
+
+        String extension = FileNames.extensionOf(t.file, "m4a");
+        if (!AudioTags.supports(extension)) {
+            throw new IOException(ctx.getString(R.string.tags_unsupported, extension));
+        }
+
+        Uri folder = Uri.parse(p.folderUri);
+        File artDir = new File(ctx.getCacheDir(), "artwork");
+        if (!artDir.exists() && !artDir.mkdirs()) {
+            throw new IOException("cannot create the artwork cache directory");
+        }
+        File tagged = new File(artDir, "art-" + System.currentTimeMillis() + "." + extension);
+
+        synchronized (p) {
+            Uri old = Saf.findChild(ctx, folder, t.file);
+            if (old == null) throw new IOException("the audio file was not found");
+
+            try {
+                copyToFile(ctx, old, tagged);
+                AudioTags.writeArtwork(tagged, image, mime);
+
+                String tempName = Saf.uniqueName(Saf.listChildren(ctx, folder),
+                        "art-" + t.videoId + "." + extension, null);
+                Uri copy = Saf.copyInto(ctx, tagged, folder, tempName,
+                        PlaylistStore.mimeForExtension(extension));
+
+                if (!Saf.delete(ctx, old)) {
+                    Saf.delete(ctx, copy);
+                    throw new IOException("could not replace the audio file");
+                }
+
+                String finalName = tempName;
+                Uri renamed = Saf.rename(ctx, copy, t.file);
+                if (renamed != null) {
+                    String actual = Saf.nameOf(ctx, renamed);
+                    if (actual != null) finalName = actual;
+                }
+
+                t.file = finalName;
+                t.bytes = tagged.length();
+                PlaylistStore.save(ctx, p);
+            } finally {
+                tagged.delete();
+            }
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] chunk = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(chunk)) > 0) {
+            out.write(chunk, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static String imageMime(String displayName) {
+        String extension = FileNames.extensionOf(displayName, "jpg");
+        return switch (extension) {
+            case "png" -> "image/png";
+            case "webp" -> "image/webp";
+            case "gif" -> "image/gif";
+            default -> "image/jpeg";
+        };
+    }
+
+    private static ImageData downloadImage(String url) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "Yt2Local");
+        try {
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+
+            String mime = connection.getContentType();
+            if (mime == null || !mime.startsWith("image/")) {
+                mime = imageMime(url);
+            }
+
+            try (InputStream in = connection.getInputStream()) {
+                return new ImageData(readAll(in), mime);
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static final class ImageData {
+        final byte[] bytes;
+        final String mime;
+
+        ImageData(byte[] bytes, String mime) {
+            this.bytes = bytes;
+            this.mime = mime;
+        }
     }
 
     private void showSwapUrlDialog() {

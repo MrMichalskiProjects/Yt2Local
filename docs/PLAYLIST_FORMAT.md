@@ -111,7 +111,8 @@ pure-Java Kaned1as jaudiotagger fork. The tagged file is then copied into the pl
 Artwork is left untouched. Artwork is not copied from the replaced file because jaudiotagger's
 Android fork uses `javax.imageio`, which does not exist on Android.
 
-The per-track view reads embedded artwork when a file already has it.
+The per-track view reads embedded artwork when a file already has it. `Swap cover art` rewrites
+that artwork in the audio file for MP3, M4A, FLAC and Ogg Opus. WebM is not supported.
 
 ## Trash
 

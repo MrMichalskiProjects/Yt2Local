@@ -28,7 +28,7 @@ public final class AudioTags {
         Tag tag = audio.getTagOrCreateAndSetDefault();
 
         for (FieldKey key : FieldKey.values()) {
-            if (key == FieldKey.COVER_ART) continue; //TODO: Fix copying cover art
+            if (key == FieldKey.COVER_ART) continue;
             try {
                 tag.deleteField(key);
             } catch (Exception | LinkageError ignored) {
@@ -41,6 +41,20 @@ public final class AudioTags {
         if (artist != null && !artist.isEmpty()) {
             tag.setField(FieldKey.ARTIST, artist);
         }
+
+        AudioFileIO.write(audio);
+    }
+
+    public static void writeArtwork(File file, byte[] image, String mime) throws Exception {
+        AudioFile audio = AudioFileIO.read(file);
+        Tag tag = audio.getTagOrCreateAndSetDefault();
+
+        AndroidArtwork artwork = new AndroidArtwork();
+        artwork.setBinaryData(image);
+        artwork.setMimeType(mime);
+        artwork.setDescription("Cover");
+        artwork.setPictureType(3);
+        tag.setField(artwork);
 
         AudioFileIO.write(audio);
     }
