@@ -56,6 +56,7 @@
     <string name="cover_art_not_downloaded">Can\'t swap cover art on nonexistent recording (file missing)</string>
     <string name="cover_art_swap_done">Cover art swapped</string>
     <string name="cover_art_swap_failed">Could not swap the cover art: %1$s</string>
+    <string name="metadata_unsupported">Metadata (including cover art) cannot be changed for .%1$s files</string>
     <string name="swap_from_url">From URL</string>
     <string name="swap_from_file">From file</string>
     <string name="recording_url_hint">Audio URL</string>

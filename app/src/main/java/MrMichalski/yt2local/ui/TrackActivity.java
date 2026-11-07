@@ -285,9 +285,22 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 ? getString(R.string.track_unknown_artist)
                 : t.artist);
         binding.origin.setText(R.string.track_origin_unavailable);
+        renderMetadataWarning();
 
         bindState();
         invalidateOptionsMenu();
+    }
+
+    private void renderMetadataWarning() {
+        Track t = track;
+        if (t == null || t.file == null || canEditMetadata(t)) {
+            binding.metadataWarning.setVisibility(View.GONE);
+            return;
+        }
+
+        String extension = FileNames.extensionOf(t.file, "");
+        binding.metadataWarning.setText(getString(R.string.metadata_unsupported, extension));
+        binding.metadataWarning.setVisibility(View.VISIBLE);
     }
 
     private void bindState() {
@@ -477,10 +490,15 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 .setVisible(t != null && !downloaded && !downloading);
         menu.findItem(R.id.action_cancel_download).setVisible(downloading);
         menu.findItem(R.id.action_swap_recording).setVisible(downloaded);
-        menu.findItem(R.id.action_swap_cover_art).setVisible(downloaded);
+        menu.findItem(R.id.action_swap_cover_art).setVisible(downloaded && canEditMetadata(t));
         menu.findItem(R.id.action_forget).setVisible(t != null && !downloading);
         menu.findItem(R.id.action_delete_track).setVisible(t != null && !downloading);
         return super.onPrepareOptionsMenu(menu);
+    }
+
+    private static boolean canEditMetadata(@Nullable Track track) {
+        if (track == null || track.file == null) return false;
+        return AudioTags.supports(FileNames.extensionOf(track.file, ""));
     }
 
     private boolean onMenu(MenuItem item) {

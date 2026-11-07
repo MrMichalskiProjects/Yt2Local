@@ -67,6 +67,8 @@ Consequences:
 - `Swap cover art` rewrites the artwork in the audio file through `AudioTags` and
   `AndroidArtwork`. It works for MP3, M4A, FLAC and Ogg Opus. WebM is rejected because
   jaudiotagger cannot read the container.
+- For unsupported containers, the song screen shows a small red warning that metadata cannot
+  be changed, and hides the `Swap cover art` menu item.
 
 ## Editing name and author
 
