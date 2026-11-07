@@ -49,8 +49,10 @@
     <string name="track_author">Author</string>
     <string name="swap_name_and_author">Swap name and author</string>
     <string name="download">Download</string>
+    <string name="redownload">Redownload</string>
     <string name="cancel_download">Cancel download</string>
     <string name="swap_recording">Swap recording</string>
+    <string name="insert_recording">Insert recording</string>
     <string name="swap_cover_art">Swap cover art</string>
     <string name="cover_art_url_hint">Cover art URL</string>
     <string name="cover_art_not_downloaded">Can\'t swap cover art on nonexistent recording (file missing)</string>

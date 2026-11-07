@@ -260,7 +260,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     pendingSwap = null;
                     render();
                     loadArtwork();
-                    invalidateOptionsMenu();
+                    updateMenu();
                     binding.scroll.scrollTo(0, 0);
 
                     binding.content.setTranslationX(inX);
@@ -288,7 +288,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         renderMetadataWarning();
 
         bindState();
-        invalidateOptionsMenu();
+        updateMenu();
     }
 
     private void renderMetadataWarning() {
@@ -479,6 +479,11 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         return size;
     }
 
+    private void updateMenu() {
+        if (binding == null) return;
+        onPrepareOptionsMenu(binding.toolbar.getMenu());
+    }
+
     @Override
     public boolean onPrepareOptionsMenu(Menu menu) {
         Track t = track;
@@ -486,10 +491,13 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         boolean downloaded = t != null && t.isDownloaded();
 
         menu.findItem(R.id.action_edit).setVisible(t != null);
-        menu.findItem(R.id.action_download)
-                .setVisible(t != null && !downloaded && !downloading);
+        MenuItem download = menu.findItem(R.id.action_download);
+        download.setVisible(t != null && !downloading);
+        download.setTitle(downloaded ? R.string.redownload : R.string.download);
         menu.findItem(R.id.action_cancel_download).setVisible(downloading);
-        menu.findItem(R.id.action_swap_recording).setVisible(downloaded);
+        MenuItem recording = menu.findItem(R.id.action_swap_recording);
+        recording.setVisible(t != null && !downloading);
+        recording.setTitle(downloaded ? R.string.swap_recording : R.string.insert_recording);
         menu.findItem(R.id.action_swap_cover_art).setVisible(downloaded && canEditMetadata(t));
         menu.findItem(R.id.action_forget).setVisible(t != null && !downloading);
         menu.findItem(R.id.action_delete_track).setVisible(t != null && !downloading);
@@ -603,7 +611,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         DownloadService.start(this);
         markChanged();
         bindState();
-        invalidateOptionsMenu();
+        updateMenu();
     }
 
     private void cancelDownload() {
@@ -615,7 +623,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         progressPercent = -1f;
         markChanged();
         bindState();
-        invalidateOptionsMenu();
+        updateMenu();
     }
 
     private void showSwapChooser() {
@@ -624,7 +632,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 getString(R.string.swap_from_file),
         };
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.swap_recording)
+                .setTitle(recordingActionTitle())
                 .setItems(options, (d, which) -> {
                     if (which == 0) {
                         showSwapUrlDialog();
@@ -633,6 +641,13 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     }
                 })
                 .show();
+    }
+
+    private int recordingActionTitle() {
+        Track t = track;
+        return t != null && t.isDownloaded()
+                ? R.string.swap_recording
+                : R.string.insert_recording;
     }
 
     private void showSwapCoverArtChooser() {
@@ -832,7 +847,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         dialog.inputLayout.setHint(getString(R.string.recording_url_hint));
 
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.swap_recording)
+                .setTitle(recordingActionTitle())
                 .setView(dialog.getRoot())
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.save, (d, which) -> {
@@ -863,7 +878,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         DownloadService.start(this);
         markChanged();
         bindState();
-        invalidateOptionsMenu();
+        updateMenu();
     }
 
     private void swapFromFile(Uri source) {
@@ -1264,7 +1279,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         if (!this.folderUri.equals(folderUri) || !this.videoId.equals(videoId)) return;
         progressPercent = -1f;
         bindState();
-        invalidateOptionsMenu();
+        updateMenu();
         if (state == TrackState.DOWNLOADED) {
             markChanged();
             CoverArtCache.clear();

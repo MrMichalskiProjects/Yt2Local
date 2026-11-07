@@ -88,7 +88,8 @@ The audio file on disk is not renamed yet.
 ### Download
 
 Sets the track to pending, enqueues it through `DownloadManager`, and starts `DownloadService`.
-Works for pending, failed and missing tracks. On API 29+ the WebM download is remuxed to Ogg, then
+Works for pending, failed and missing tracks. For downloaded tracks the same action is labelled
+`Redownload` and replaces the existing audio. On API 29+ the WebM download is remuxed to Ogg, then
 `TITLE`, `ARTIST` and a YouTube cover image are written into the file. Older versions prefer M4A.
 
 ### Cancel download
@@ -98,7 +99,8 @@ cancels its yt-dlp process. Queued downloads for the track are skipped.
 
 ### Swap recording
 
-A chooser offers `From URL` or `From file`.
+A chooser offers `From URL` or `From file`. For a track that is not downloaded, the same action
+is labelled `Insert recording`.
 
 - **From URL** writes the new URL to `track.url`, marks the track pending and enqueues it. The old
   audio stays on disk until the new download succeeds.
