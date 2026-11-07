@@ -1,7 +1,7 @@
 package MrMichalski.yt2local.engine;
 
 import android.content.Context;
-import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -266,14 +266,16 @@ public final class DownloadManager {
                     (percent, eta, line) -> notifyProgress(playlist.folderUri, track.videoId,
                             percent, eta));
 
-            String extension = FileNames.extensionOf(downloaded.file.getName(), "m4a");
+            File media = prepareDownloadedMedia(track, temp, downloaded.file);
+
+            String extension = FileNames.extensionOf(media.getName(), "m4a");
             String fileName;
             synchronized (playlist) {
                 int position = playlist.tracks.indexOf(track);
                 fileName = track.fileNameFor(position >= 0 ? position : track.order, extension);
             }
 
-            PlaylistStore.importAudio(appContext, playlist, downloaded.file, fileName);
+            PlaylistStore.importAudio(appContext, playlist, media, fileName);
 
             synchronized (playlist) {
                 if (track.file != null && !track.file.equals(fileName)) {
@@ -282,7 +284,7 @@ public final class DownloadManager {
                     PlaylistStore.deleteAudio(appContext, playlist, stale);
                 }
                 track.file = fileName;
-                track.bytes = downloaded.file.length();
+                track.bytes = media.length();
                 track.format = downloaded.formatId;
                 track.downloadedAt = Timestamps.now();
                 track.state = TrackState.DOWNLOADED;
@@ -314,6 +316,35 @@ public final class DownloadManager {
                 writer.execute(this::flushDirty);
             }
         }
+    }
+
+    private File prepareDownloadedMedia(Track track, File downloadDir, File downloadedFile) {
+        File media = downloadedFile;
+        String extension = FileNames.extensionOf(media.getName(), "m4a");
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && "webm".equals(extension)) {
+            try {
+                media = OggRemuxer.remux(media, downloadDir);
+            } catch (Exception e) {
+                Log.w(TAG, "could not remux " + media.getName() + " to Ogg", e);
+            }
+        }
+
+        try {
+            AudioTags.write(media, track.title, track.artist);
+        } catch (Exception | LinkageError e) {
+            Log.w(TAG, "could not tag " + media.getName(), e);
+        }
+
+        try {
+            YoutubeCoverArt.Image cover = YoutubeCoverArt.fetch(track.videoId);
+            if (cover != null) {
+                AudioTags.writeArtwork(media, cover.bytes, cover.mime);
+            }
+        } catch (Exception | LinkageError e) {
+            Log.w(TAG, "could not write cover art to " + media.getName(), e);
+        }
+
+        return media;
     }
 
     private static String processId(Playlist playlist, Track track) {

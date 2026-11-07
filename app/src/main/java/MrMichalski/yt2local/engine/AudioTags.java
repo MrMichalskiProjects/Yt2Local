@@ -28,7 +28,7 @@ public final class AudioTags {
         Tag tag = audio.getTagOrCreateAndSetDefault();
 
         for (FieldKey key : FieldKey.values()) {
-            if (key == FieldKey.COVER_ART) continue;
+            if (key == FieldKey.COVER_ART || key == FieldKey.ENCODER) continue;
             try {
                 tag.deleteField(key);
             } catch (Exception | LinkageError ignored) {

@@ -78,8 +78,9 @@ yet would show as a broken entry in every player. Their positions come from the 
 
 ## Other music players show file names instead of track titles
 
-Expected. Audio files carry no embedded tags, because writing them would mean bundling ffmpeg for
-33 MB per ABI. Metadata lives in the `.sources.json` and in the m3u8's `#EXTINF` lines.
+Tracks downloaded before tagging was added, or downloaded as WebM fallback on older API levels,
+may still have no embedded tags. Current Ogg and M4A downloads get `TITLE` and `ARTIST` written
+during import. Metadata also lives in the `.sources.json` and in the m3u8's `#EXTINF` lines.
 
 **Open the `.m3u8` rather than the folder** and players will show proper titles. Browsing the bare
 directory falls back to file names, which is why they are `NNN - Artist - Title.ext`.

@@ -56,6 +56,8 @@ tests rather than instrumentation tests.
 | `TrackNaming` | Guesses artist and title from the video title and channel. |
 | `AudioTags` | Clears standard tags and writes title, artist and artwork with the Kaned1as jaudiotagger fork. |
 | `AndroidArtwork` | Jaudiotagger artwork implementation using `BitmapFactory` instead of `javax.imageio`. |
+| `OggRemuxer` | Remuxes Opus from WebM to Ogg with `MediaExtractor` and `MediaMuxer` on API 29+. |
+| `YoutubeCoverArt` | Fetches a YouTube cover image, trying maxresdefault down to default. |
 | `DownloadManager` | The work queue: parallel workers, per-track cancel, debounced writes, progress fan-out. |
 | `Settings` | Parallelism and request delay, in SharedPreferences. |
 
@@ -216,10 +218,10 @@ folder. `Swap cover art` uses the same flow and writes artwork through `AndroidA
 `StandardArtwork` calls `javax.imageio`, which Android does not ship. Formats jaudiotagger supports
 work; WebM is rejected.
 
-Downloads still arrive untagged. To change that, run the same tagger on the temp file in
-`DownloadManager.runOne` before `PlaylistStore.importAudio` copies it into SAF. Cover art needs
-`--write-thumbnail` on the request, then `BitmapFactory` to decode the webp and re-compress to
-JPEG - still no ffmpeg.
+Downloads are tagged in `DownloadManager.runOne` before `PlaylistStore.importAudio` copies the
+file into SAF. On API 29+ a WebM Opus download is first remuxed to Ogg, so the tagger can handle
+it. On older versions yt-dlp prefers M4A. The app then writes `TITLE`, `ARTIST` and the YouTube
+cover. A remux or tagging failure does not fail the download; WebM then stays untagged.
 
 ### Supporting other sites
 

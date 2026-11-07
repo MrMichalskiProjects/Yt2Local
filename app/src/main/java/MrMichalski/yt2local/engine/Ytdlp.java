@@ -1,6 +1,7 @@
 package MrMichalski.yt2local.engine;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -85,7 +86,10 @@ public final class Ytdlp {
         }
 
         YoutubeDLRequest request = new YoutubeDLRequest(url);
-        request.addOption("-f", "bestaudio/best");
+        String format = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                ? "bestaudio/best"
+                : "bestaudio[ext=m4a]/bestaudio/best";
+        request.addOption("-f", format);
         request.addOption("--no-playlist");
         request.addOption("-o", new File(targetDir, "audio.%(ext)s").getAbsolutePath());
         request.addOption("--newline");

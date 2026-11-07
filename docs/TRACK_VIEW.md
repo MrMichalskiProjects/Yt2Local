@@ -53,15 +53,15 @@ Mutations still use `synchronized (playlist)`, matching the rest of the app.
 ## Artwork
 
 Artwork is read with `MediaMetadataRetriever.getEmbeddedPicture()` from the SAF document URI of the
-audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the 180dp view.
+audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the 280dp view.
 
 No cover-art field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
 to the audio.
 
 Consequences:
 
-- Files without embedded artwork show the X placeholder. Current downloads have no artwork,
-  because yt-dlp only embeds it with `--embed-thumbnail`, which is not enabled.
+- Files without embedded artwork show the X placeholder. Downloads normally get a YouTube cover
+  during import; a failed cover download leaves the placeholder.
 - Opus and WebM support for embedded pictures varies by Android version. A null result is handled
   by the placeholder.
 - `Swap cover art` rewrites the artwork in the audio file through `AudioTags` and
@@ -86,7 +86,8 @@ The audio file on disk is not renamed yet.
 ### Download
 
 Sets the track to pending, enqueues it through `DownloadManager`, and starts `DownloadService`.
-Works for pending, failed and missing tracks.
+Works for pending, failed and missing tracks. On API 29+ the WebM download is remuxed to Ogg, then
+`TITLE`, `ARTIST` and a YouTube cover image are written into the file. Older versions prefer M4A.
 
 ### Cancel download
 
