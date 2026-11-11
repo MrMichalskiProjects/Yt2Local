@@ -28,6 +28,7 @@ public final class PlaylistStore {
 
     private static final String MIME_JSON = "application/json";
     private static final String MIME_M3U = "audio/x-mpegurl";
+    public static final String FORGOTTEN_FOLDER = "forgotten";
 
     private PlaylistStore() {
     }
@@ -115,6 +116,27 @@ public final class PlaylistStore {
         Uri folder = Uri.parse(playlist.folderUri);
         Uri doc = Saf.findChild(ctx, folder, track.file);
         return doc != null && Saf.delete(ctx, doc);
+    }
+
+    public static String forgottenPath(Playlist playlist) {
+        return Saf.describeDocument(Uri.parse(playlist.folderUri)) + "/" + FORGOTTEN_FOLDER;
+    }
+
+    public static void forgetAudio(Context ctx, Playlist playlist, Track track) throws IOException {
+        if (track.file == null) return;
+        Uri folder = Uri.parse(playlist.folderUri);
+        Uri doc = Saf.findChild(ctx, folder, track.file);
+        if (doc == null) return;
+
+        Uri forgotten = Saf.ensureFolder(ctx, folder, FORGOTTEN_FOLDER);
+        if (forgotten == null) throw new IOException("could not create " + FORGOTTEN_FOLDER + "/");
+        String name = Saf.uniqueName(Saf.listChildren(ctx, forgotten), track.file, null);
+        Saf.Copy moved = Saf.copyNew(ctx, doc, forgotten, name,
+                mimeForExtension(FileNames.extensionOf(track.file, "bin")));
+        if (!Saf.delete(ctx, doc)) {
+            Saf.delete(ctx, moved.uri);
+            throw new IOException("could not move " + track.file + " to " + FORGOTTEN_FOLDER + "/");
+        }
     }
 
     public static boolean deleteFolder(Context ctx, Playlist playlist) {

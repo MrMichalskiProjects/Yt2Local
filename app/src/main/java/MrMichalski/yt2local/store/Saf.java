@@ -240,15 +240,26 @@ public final class Saf {
 
     public static String describe(Uri treeUri) {
         try {
-            String docId = DocumentsContract.getTreeDocumentId(treeUri);
-            if (docId == null) return treeUri.toString();
-            int colon = docId.indexOf(':');
-            String volume = colon > 0 ? docId.substring(0, colon) : docId;
-            String path = colon > 0 ? docId.substring(colon + 1) : "";
-            String prettyVolume = "primary".equals(volume) ? "Internal storage" : volume;
-            return path.isEmpty() ? prettyVolume : prettyVolume + "/" + path;
+            return describeDocId(DocumentsContract.getTreeDocumentId(treeUri), treeUri);
         } catch (Exception e) {
             return treeUri.toString();
         }
+    }
+
+    public static String describeDocument(Uri docUri) {
+        try {
+            return describeDocId(DocumentsContract.getDocumentId(docUri), docUri);
+        } catch (Exception e) {
+            return docUri.toString();
+        }
+    }
+
+    private static String describeDocId(@Nullable String docId, Uri fallback) {
+        if (docId == null) return fallback.toString();
+        int colon = docId.indexOf(':');
+        String volume = colon > 0 ? docId.substring(0, colon) : docId;
+        String path = colon > 0 ? docId.substring(colon + 1) : "";
+        String prettyVolume = "primary".equals(volume) ? "Internal storage" : volume;
+        return path.isEmpty() ? prettyVolume : prettyVolume + "/" + path;
     }
 }

@@ -77,10 +77,18 @@
     <string name="tags_unsupported">Cannot update embedded tags for .%1$s files</string>
     <string name="forget_track">Forget</string>
     <string name="forget_done">Forgotten</string>
+    <string name="forget_track_title">Forget \"%1$s\"?</string>
+    <string name="forget_track_message">This removes the entry from the playlist. The audio file will be moved to:\n%1$s</string>
     <string name="forget_failed">Could not forget the track: %1$s</string>
+    <string name="action_remove_track">Remove…</string>
+    <string name="remove_track">Remove</string>
+    <string name="remove_track_title">Remove \"%1$s\"?</string>
+    <string name="remove_track_message">This removes the entry from the playlist.</string>
+    <string name="remove_done">Removed</string>
     <string name="delete_track">Delete</string>
     <string name="delete_track_title">Delete \"%1$s\"?</string>
-    <string name="delete_track_message">This removes the track from the playlist and deletes the audio file.</string>
+    <string name="track_action_title">What should happen with \"%1$s\"?</string>
+    <string name="delete_track_message">This deletes the audio file and removes the entry from the playlist.</string>
     <string name="delete_done">Deleted</string>
     <string name="delete_failed">Could not delete the track: %1$s</string>
 

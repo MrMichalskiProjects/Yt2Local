@@ -20,6 +20,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.color.MaterialColors;
@@ -186,9 +187,9 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         setResult(RESULT_OK, data);
     }
 
-    private void markRemoved(int position) {
+    private void markRemoved(String id, int position) {
         Intent data = new Intent();
-        data.putExtra(RESULT_VIDEO_ID, videoId);
+        data.putExtra(RESULT_VIDEO_ID, id);
         data.putExtra(RESULT_CHANGED_IDS, changedIds.toArray(new String[0]));
         data.putExtra(RESULT_REMOVED, true);
         data.putExtra(RESULT_POSITION, position);
@@ -499,8 +500,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         recording.setVisible(t != null && !downloading);
         recording.setTitle(downloaded ? R.string.swap_recording : R.string.insert_recording);
         menu.findItem(R.id.action_swap_cover_art).setVisible(downloaded && canEditMetadata(t));
-        menu.findItem(R.id.action_forget).setVisible(t != null && !downloading);
-        menu.findItem(R.id.action_delete_track).setVisible(t != null && !downloading);
+        menu.findItem(R.id.action_remove_track).setVisible(t != null && !downloading);
         return super.onPrepareOptionsMenu(menu);
     }
 
@@ -531,12 +531,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             showSwapCoverArtChooser();
             return true;
         }
-        if (id == R.id.action_forget) {
-            forget();
-            return true;
-        }
-        if (id == R.id.action_delete_track) {
-            confirmDelete();
+        if (id == R.id.action_remove_track) {
+            showRemoveDialog();
             return true;
         }
         return false;
@@ -1195,9 +1191,9 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         return last == null || last.isEmpty() ? "audio" : last;
     }
 
-    private void forget() {
+    private void forget(Track target, int doneMessage) {
         final Playlist p = playlist;
-        final Track t = track;
+        final Track t = target;
         if (p == null || t == null) return;
 
         binding.loading.setVisibility(View.VISIBLE);
@@ -1206,6 +1202,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         Async.io(() -> {
             synchronized (p) {
                 int position = p.tracks.indexOf(t);
+                PlaylistStore.forgetAudio(ctx, p, t);
                 p.remove(t);
                 PlaylistStore.save(ctx, p);
                 return position;
@@ -1218,27 +1215,74 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.forget_failed, result.message()));
                 return;
             }
-            markRemoved(result.value == null ? -1 : result.value);
-            Toast.makeText(this, R.string.forget_done, Toast.LENGTH_SHORT).show();
+            markRemoved(t.videoId, result.value == null ? -1 : result.value);
+            Toast.makeText(this, doneMessage, Toast.LENGTH_SHORT).show();
             finish();
         });
     }
 
-    private void confirmDelete() {
+    private void showRemoveDialog() {
         Track t = track;
         if (t == null) return;
 
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(getString(R.string.delete_track_title, t.title))
-                .setMessage(R.string.delete_track_message)
+        if (!t.isDownloaded()) {
+            confirmRemove(t);
+            return;
+        }
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.track_action_title, t.title))
+                .setNeutralButton(R.string.forget_track, (d, which) -> confirmForget(t))
                 .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.delete_track, (d, which) -> deleteTrack())
+                .setPositiveButton(R.string.delete_track,
+                        (d, which) -> confirmDeletePermanently(t))
+                .create();
+        showWithDestructivePositive(dialog);
+    }
+
+    private void confirmForget(Track t) {
+        Playlist p = playlist;
+        if (p == null) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.forget_track_title, t.title))
+                .setMessage(getString(R.string.forget_track_message,
+                        PlaylistStore.forgottenPath(p)))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.forget_track,
+                        (d, which) -> forget(t, R.string.forget_done))
                 .show();
     }
 
-    private void deleteTrack() {
+    private void confirmRemove(Track t) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.remove_track_title, t.title))
+                .setMessage(R.string.remove_track_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.remove_track,
+                        (d, which) -> forget(t, R.string.remove_done))
+                .show();
+    }
+
+    private void confirmDeletePermanently(Track t) {
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.delete_track_title, t.title))
+                .setMessage(R.string.delete_track_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete_track, (d, which) -> deleteTrack(t))
+                .create();
+        showWithDestructivePositive(dialog);
+    }
+
+    private void showWithDestructivePositive(AlertDialog dialog) {
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setTextColor(MaterialColors.getColor(binding.getRoot(),
+                        androidx.appcompat.R.attr.colorError)));
+        dialog.show();
+    }
+
+    private void deleteTrack(Track target) {
         final Playlist p = playlist;
-        final Track t = track;
+        final Track t = target;
         if (p == null || t == null) return;
 
         binding.loading.setVisibility(View.VISIBLE);
@@ -1260,7 +1304,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.delete_failed, result.message()));
                 return;
             }
-            markRemoved(result.value == null ? -1 : result.value);
+            markRemoved(t.videoId, result.value == null ? -1 : result.value);
             Toast.makeText(this, R.string.delete_done, Toast.LENGTH_SHORT).show();
             finish();
         });

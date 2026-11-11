@@ -39,8 +39,7 @@ Actions are in the toolbar overflow menu, not in the body:
 | Edit name and author | always, as a toolbar pencil |
 | Download | not downloaded and not downloading |
 | Swap recording | downloaded |
-| Forget | not downloading |
-| Delete | not downloading |
+| Remove... | not downloading; opens the remove flow |
 
 ## Shared playlist
 
@@ -125,23 +124,26 @@ After a swap that replaced an existing recording, a dialog offers:
 
 Dismissing the dialog keeps the old file in `trash/`.
 
-### Forget
+### Remove
 
-Removes the entry from the playlist and saves. The audio file stays on disk.
+The `Remove...` menu item has two flows.
 
-Moving the file into a `forgotten/` subfolder is not implemented yet.
+For a downloaded track it opens a dialog with `Forget`, `Delete` and `Cancel`.
 
-### Delete
+- **Forget** opens a second confirmation dialog showing the full path of the playlist's
+  `forgotten/` folder, then moves the audio there through `PlaylistStore.forgetAudio`, removes the
+  track and saves.
+- **Delete** opens a second confirmation dialog, then deletes the audio through
+  `PlaylistStore.deleteAudio`, removes the track and saves.
 
-Confirms, deletes the audio through `PlaylistStore.deleteAudio`, removes the track and saves.
+For a track that is not downloaded it skips the choice and asks for a single `Remove` confirmation.
 
-Forget and Delete finish the activity with `RESULT_OK`, so `PlaylistActivity` refreshes its list and
-the cached library counts.
+All paths finish the activity with `RESULT_OK`, so `PlaylistActivity` refreshes its list and the
+cached library counts.
 
 ## Deferred
 
 - Renaming the audio file when name or author changes.
-- Moving forgotten audio into `forgotten/`.
 - Origin text and metadata.
 - Automatic cover art fetching from YouTube.
 - Appending tracks to another playlist.
