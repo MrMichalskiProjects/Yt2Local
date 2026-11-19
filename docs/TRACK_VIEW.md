@@ -16,7 +16,10 @@ Everything below the toolbar is centred on the X axis in a scroll view:
         progress bar
 ```
 
-- The cover art is a 280dp square. It is read from the audio file's embedded artwork.
+- The cover art card takes the artwork's own aspect ratio, fitted inside a box of the content width
+  by 280dp. Wide artwork fills the content width unless the 280dp height limit is reached first, as
+  happens in landscape or on a tablet. A portrait cover is 280dp tall and narrower. The placeholder
+  and square artwork stay a 280dp square. `centerCrop` only hides rounding differences.
 - The placeholder is a single vector: a square outline with an X. There is no per-track artwork
   data in the model and no sidecar file.
 - Status text shows `Downloading...`, `Not downloaded`, `Failed: ...` or `File missing`.
@@ -52,7 +55,10 @@ Mutations still use `synchronized (playlist)`, matching the rest of the app.
 ## Artwork
 
 Artwork is read with `MediaMetadataRetriever.getEmbeddedPicture()` from the SAF document URI of the
-audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the 280dp view.
+audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the fitted card, so the
+decoded image covers the box without being oversampled. Prefetch into `CoverArtCache` uses the same
+target. The cache key includes the box width, so rotating the device decodes the cover again for
+the wider box.
 
 No cover-art field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
 to the audio.

@@ -39,6 +39,7 @@
             android:paddingBottom="32dp">
 
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/coverCard"
                 android:layout_width="280dp"
                 android:layout_height="280dp"
                 app:cardBackgroundColor="?attr/colorSurfaceVariant"

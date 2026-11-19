@@ -22,8 +22,8 @@ final class CoverArtCache {
     private CoverArtCache() {
     }
 
-    static String key(String folderUri, String file) {
-        return folderUri + "|" + file;
+    static String key(String folderUri, String file, int boxWidth) {
+        return folderUri + "|" + file + "|" + boxWidth;
     }
 
     @Nullable
