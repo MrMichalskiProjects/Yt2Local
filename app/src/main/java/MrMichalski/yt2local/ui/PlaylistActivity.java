@@ -53,6 +53,7 @@ public class PlaylistActivity extends AppCompatActivity
                     }
                     if (removed) adapter.notifyTrackRemoved(position);
                 }
+                sizeThumbnailCache();
                 refreshRegistryCounts();
                 if (playlist != null) {
                     updateStatus(DownloadManager.get(this).remaining(),
@@ -86,6 +87,7 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        binding.list.setAdapter(null);
         DownloadManager.get(this).removeListener(this);
         DownloadManager.get(this).flushNow();
         super.onDestroy();
@@ -107,16 +109,29 @@ public class PlaylistActivity extends AppCompatActivity
             playlist = result.value;
             binding.toolbar.setTitle(playlist.title);
 
-            adapter = new TrackAdapter(playlist.tracks, this);
+            adapter = new TrackAdapter(this, playlist.tracks, playlist.folderUri, this);
             ItemTouchHelper helper = new ItemTouchHelper(new ReorderCallback(adapter));
             adapter.setTouchHelper(helper);
             binding.list.setAdapter(adapter);
             helper.attachToRecyclerView(binding.list);
+            sizeThumbnailCache();
 
             updateStatus(DownloadManager.get(this).remaining(),
                     DownloadManager.get(this).activeCount());
             refreshRegistryCounts();
         });
+    }
+
+    private void sizeThumbnailCache() {
+        Playlist p = playlist;
+        if (p == null || adapter == null) return;
+        int tracks = 0;
+        synchronized (p) {
+            for (Track t : p.tracks) {
+                if (t.file != null && t.state != TrackState.MISSING) tracks++;
+            }
+        }
+        CoverArtCache.sizeThumbnailsFor(this, tracks, adapter.thumbSizePx());
     }
 
     private boolean onMenu(android.view.MenuItem item) {
@@ -229,10 +244,11 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     public void onTrackFinished(String folderUri, String videoId, TrackState state, String error) {
-        if (adapter != null && this.folderUri.equals(folderUri)) {
-            adapter.clearProgress(videoId);
-            refreshRegistryCounts();
-        }
+        if (adapter == null || !this.folderUri.equals(folderUri)) return;
+
+        adapter.clearProgress(videoId);
+        sizeThumbnailCache();
+        refreshRegistryCounts();
     }
 
     @Override

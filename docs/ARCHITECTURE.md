@@ -70,10 +70,21 @@ tests rather than instrumentation tests.
 | `PlaylistActivity` | Track list and drag reorder; opens the per-track view. |
 | `TrackActivity` | One track: artwork, metadata, download, swap, forget, delete. |
 | `PlaylistSessions` | Returns the attached playlist, or loads and attaches one. |
-| `CoverArtCache` | In-memory LRU cache for decoded per-track cover art. |
+| `CoverArtLoader` | Decodes embedded artwork for the song screen and the list thumbnails. |
+| `CoverArtCache` | In-memory LRU caches for decoded covers and thumbnails, the per-folder document listings, and files known to have none. |
 | `SettingsActivity` | The two sliders and the yt-dlp updater. |
 | `DownloadService` | Foreground service that keeps the queue alive. |
-| `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. |
+| `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. `TrackAdapter` binds the per-row cover thumbnail. |
+
+Each `PlaylistActivity` row shows a 48dp `centerCrop` thumbnail of the embedded artwork, or the
+placeholder. Thumbnails are decoded on 2 to 4 background-priority threads (half the cores),
+cropped to exactly the square, and kept in a separate LRU sized for the open playlist: one exact
+thumbnail per track with a file, plus 25%, between 4MB and a quarter of `Runtime.maxMemory()`. The
+cache is trimmed when the app goes to the background and emptied under memory pressure. Files
+without artwork are remembered so they are not read again while scrolling, and rows in the
+`missing` state skip loading entirely. Keys include `downloadedAt`, so a redownload gets a fresh
+entry instead of stale art, and a per-file version bumped on a cover swap replaces only that
+track's entry.
 
 ## Storage: why downloads are copied, not written directly
 

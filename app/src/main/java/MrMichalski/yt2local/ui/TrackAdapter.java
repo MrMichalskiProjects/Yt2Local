@@ -1,6 +1,7 @@
 package MrMichalski.yt2local.ui;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -15,6 +16,7 @@ import com.google.android.material.color.MaterialColors;
 import MrMichalski.yt2local.R;
 import MrMichalski.yt2local.databinding.ItemTrackBinding;
 import MrMichalski.yt2local.model.Track;
+import MrMichalski.yt2local.model.TrackState;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -31,15 +33,23 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
     }
 
     private final List<Track> tracks;
+    private final String folderUri;
     private final Callbacks callbacks;
     private final Map<String, Float> progress = new HashMap<>();
+    private final int thumbSizePx;
 
     private ItemTouchHelper touchHelper;
 
-    TrackAdapter(List<Track> tracks, Callbacks callbacks) {
+    TrackAdapter(Context ctx, List<Track> tracks, String folderUri, Callbacks callbacks) {
         this.tracks = tracks;
+        this.folderUri = folderUri;
         this.callbacks = callbacks;
+        this.thumbSizePx = ctx.getResources().getDimensionPixelSize(R.dimen.track_cover_size);
         setHasStableIds(true);
+    }
+
+    int thumbSizePx() {
+        return thumbSizePx;
     }
 
     void setTouchHelper(ItemTouchHelper helper) {
@@ -123,6 +133,13 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
         b.subtitle.setText(subtitleFor(t));
         b.index.setText(String.format(Locale.US, "%03d", position + 1));
 
+        if (t.file == null || t.state == TrackState.MISSING) {
+            CoverArtLoader.detach(b.cover);
+            b.cover.setImageResource(R.drawable.ic_track_placeholder);
+        } else {
+            CoverArtLoader.loadThumbnail(b.cover, folderUri, t.file, t.downloadedAt, thumbSizePx);
+        }
+
         bindState(holder, t);
 
         holder.itemView.setOnClickListener(v -> callbacks.onTrackClicked(t));
@@ -132,6 +149,12 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
             }
             return false;
         });
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull VH holder) {
+        CoverArtLoader.detach(holder.binding.cover);
+        super.onViewRecycled(holder);
     }
 
     @Override

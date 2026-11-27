@@ -21,10 +21,21 @@
         android:padding="8dp"
         android:src="@drawable/ic_drag_handle" />
 
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/cover"
+        android:layout_width="@dimen/track_cover_size"
+        android:layout_height="@dimen/track_cover_size"
+        android:layout_marginStart="4dp"
+        android:background="?attr/colorSurfaceVariant"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_track_placeholder"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Yt2Local.Thumbnail" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 

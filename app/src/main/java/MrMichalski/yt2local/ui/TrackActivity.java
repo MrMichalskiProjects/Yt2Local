@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.MediaMetadataRetriever;
@@ -381,7 +380,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         if (!file.equals(displayedCoverFile)) showCoverPlaceholder();
 
         Size box = coverBox();
-        final String key = CoverArtCache.key(folder, file, box.getWidth());
+        final String key = CoverArtCache.key(folder, file, t.downloadedAt, box.getWidth());
         Bitmap cached = CoverArtCache.get(key);
         if (cached != null) {
             showCover(cached);
@@ -400,7 +399,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     private void startCoverLoad(String folder, String file, Size box, String key,
                                 @Nullable Runnable after) {
         final Context ctx = getApplicationContext();
-        Async.io(() -> loadCoverArtBitmap(ctx, folder, file, box.getWidth(), box.getHeight()),
+        Async.io(() -> CoverArtLoader.decode(ctx, folder, file, box.getWidth(), box.getHeight()),
                 result -> {
                     onCoverLoaded(key, file, result);
                     if (after != null) after.run();
@@ -460,7 +459,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
         Bitmap bitmap = currentCoverBitmap();
         if (bitmap != null) {
-            size = fitSize(bitmap.getWidth(), bitmap.getHeight(), box.getWidth(), box.getHeight());
+            size = CoverArtLoader.fitSize(bitmap.getWidth(), bitmap.getHeight(),
+                    box.getWidth(), box.getHeight());
         }
 
         ViewGroup.LayoutParams params = binding.coverCard.getLayoutParams();
@@ -525,53 +525,10 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         final String folder = p.folderUri;
         final String file = neighbor.file;
         Size box = coverBox();
-        final String key = CoverArtCache.key(folder, file, box.getWidth());
+        final String key = CoverArtCache.key(folder, file, neighbor.downloadedAt, box.getWidth());
         if (CoverArtCache.get(key) != null || !CoverArtCache.beginLoad(key)) return;
 
         startCoverLoad(folder, file, box, key, null);
-    }
-
-    private static Bitmap loadCoverArtBitmap(Context ctx, String folder,
-                                             String file, int maxWidth,
-                                             int maxHeight) {
-        Uri doc = Saf.findChild(ctx, Uri.parse(folder), file);
-        if (doc == null) return null;
-
-        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
-        try {
-            retriever.setDataSource(ctx, doc);
-            byte[] art = retriever.getEmbeddedPicture();
-            if (art == null || art.length == 0) return null;
-
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(art, 0, art.length, bounds);
-
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = sampleSize(bounds, maxWidth, maxHeight);
-            return BitmapFactory.decodeByteArray(art, 0, art.length, options);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            try {
-                retriever.release();
-            } catch (IOException ignored) {
-            }
-        }
-    }
-
-    private static int sampleSize(BitmapFactory.Options bounds, int maxWidth,
-                                  int maxHeight) {
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return 1;
-
-        Size target = fitSize(bounds.outWidth, bounds.outHeight, maxWidth, maxHeight);
-
-        int size = 1;
-        while ((bounds.outWidth / (size * 2)) >= target.getWidth()
-                && (bounds.outHeight / (size * 2)) >= target.getHeight()) {
-            size *= 2;
-        }
-        return size;
     }
 
     private void updateMenu() {
@@ -781,7 +738,6 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         final Playlist p = playlist;
         final Track t = track;
         if (p == null || t == null) return;
-        final String id = t.videoId;
         final Context ctx = getApplicationContext();
         binding.loading.setVisibility(View.VISIBLE);
 
@@ -797,14 +753,13 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             }
             writeArtwork(ctx, p, t, image, mime);
             return true;
-        }, result -> finishCoverArtSwap(id, result));
+        }, result -> finishCoverArtSwap(p, t, result));
     }
 
     private void swapCoverArtFromUrl(String url) {
         final Playlist p = playlist;
         final Track t = track;
         if (p == null || t == null) return;
-        final String id = t.videoId;
         final Context ctx = getApplicationContext();
         binding.loading.setVisibility(View.VISIBLE);
 
@@ -812,10 +767,10 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             ImageData image = downloadImage(url);
             writeArtwork(ctx, p, t, image.bytes, image.mime);
             return true;
-        }, result -> finishCoverArtSwap(id, result));
+        }, result -> finishCoverArtSwap(p, t, result));
     }
 
-    private void finishCoverArtSwap(String id, Async.Result<Boolean> result) {
+    private void finishCoverArtSwap(Playlist p, Track t, Async.Result<Boolean> result) {
         if (isFinishing() || isDestroyed()) return;
         binding.loading.setVisibility(View.GONE);
         if (!result.ok()) {
@@ -823,10 +778,15 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     getString(R.string.cover_art_swap_failed, result.message()));
             return;
         }
-        markChanged(id);
-        CoverArtCache.clear();
-        if (id.equals(videoId)) loadArtwork();
+        markChanged(t.videoId);
+        invalidateCoverArt(p, t);
+        if (t.videoId.equals(videoId)) loadArtwork();
         Snackbars.show(binding.getRoot(), getString(R.string.cover_art_swap_done));
+    }
+
+    private static void invalidateCoverArt(@Nullable Playlist p, @Nullable Track t) {
+        if (p == null || t == null || t.file == null) return;
+        CoverArtCache.invalidateFile(p.folderUri, t.file);
     }
 
     private void writeArtwork(Context ctx, Playlist p, Track t, byte[] image, String mime)
@@ -1092,7 +1052,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 return;
             }
             render();
-            CoverArtCache.clear();
+            invalidateCoverArt(p, t);
             loadArtwork();
             if (result.value == null) {
                 Snackbars.show(binding.getRoot(), getString(R.string.swap_done));
@@ -1205,7 +1165,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             }
             markChanged(id);
             render();
-            CoverArtCache.clear();
+            invalidateCoverArt(p, t);
             loadArtwork();
             Snackbars.show(binding.getRoot(), getString(R.string.swap_reverted));
         });
@@ -1420,7 +1380,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         updateMenu();
         if (state == TrackState.DOWNLOADED) {
             markChanged();
-            CoverArtCache.clear();
+            invalidateCoverArt(playlist, track);
             loadArtwork();
         }
     }

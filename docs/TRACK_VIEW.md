@@ -55,10 +55,11 @@ Mutations still use `synchronized (playlist)`, matching the rest of the app.
 ## Artwork
 
 Artwork is read with `MediaMetadataRetriever.getEmbeddedPicture()` from the SAF document URI of the
-audio file. Decoding happens on `Async.io` with `inSampleSize` sized for the fitted card, so the
+audio file. Decoding lives in `CoverArtLoader`, which the song screen and the playlist list share.
+On the song screen it runs on `Async.io` with `inSampleSize` sized for the fitted card, so the
 decoded image covers the box without being oversampled. Prefetch into `CoverArtCache` uses the same
-target. The cache key includes the box width, so rotating the device decodes the cover again for
-the wider box.
+target. The cache key includes `downloadedAt` and the box width, so a redownload and a rotate each
+decode the cover again.
 
 No cover-art field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
 to the audio.
