@@ -68,6 +68,8 @@ tests rather than instrumentation tests.
 | `MainActivity` | The library. Reads the cached registry, so launching touches no SAF. |
 | `AddPlaylistActivity` | URL, folder picker, fetch, preview, save. |
 | `PlaylistActivity` | Track list and drag reorder; opens the per-track view. |
+| `FastScroller` | Sliding thumb overlay for fast scrolling the playlist, with a row-number bubble. |
+| `FastScrollMath` | Thumb position, drag-to-row and bubble label math for FastScroller. |
 | `TrackActivity` | One track: artwork, metadata, download, swap, forget, delete. |
 | `PlaylistSessions` | Returns the attached playlist, or loads and attaches one. |
 | `CoverArtLoader` | Decodes embedded artwork for the song screen and the list thumbnails. |
@@ -188,14 +190,15 @@ universal APK carries four copies.
 
 ## Testing
 
-34 JVM unit tests, no instrumentation tests yet.
+22 JVM unit tests, no instrumentation tests yet.
 
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
 
 Covered: format round trips, malformed and foreign input, CRLF and float durations in m3u8, every
-reconciler branch, artist/title heuristics, file name sanitising, reorder arithmetic.
+reconciler branch, artist/title heuristics, file name sanitising, reorder arithmetic, fast scroller
+thumb and jump math.
 
 Not covered: anything touching Android. SAF I/O, the yt-dlp process, the service and the UI have
 no automated coverage and have not been run on a device.

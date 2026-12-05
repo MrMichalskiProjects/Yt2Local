@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -80,6 +81,7 @@ public class PlaylistActivity extends AppCompatActivity
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.toolbar.setOnMenuItemClickListener(this::onMenu);
         binding.list.setLayoutManager(new LinearLayoutManager(this));
+        binding.list.getRecycledViewPool().setMaxRecycledViews(0, 40);
 
         DownloadManager.get(this).addListener(this);
         load();
@@ -87,6 +89,7 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
+        binding.fastScroller.detach();
         binding.list.setAdapter(null);
         DownloadManager.get(this).removeListener(this);
         DownloadManager.get(this).flushNow();
@@ -110,10 +113,17 @@ public class PlaylistActivity extends AppCompatActivity
             binding.toolbar.setTitle(playlist.title);
 
             adapter = new TrackAdapter(this, playlist.tracks, playlist.folderUri, this);
-            ItemTouchHelper helper = new ItemTouchHelper(new ReorderCallback(adapter));
+            ItemTouchHelper helper = new ItemTouchHelper(
+                    new ReorderCallback(adapter, binding.fastScroller::setSuppressed));
             adapter.setTouchHelper(helper);
             binding.list.setAdapter(adapter);
+            binding.fastScroller.attachTo(binding.list);
             helper.attachToRecyclerView(binding.list);
+            binding.fab.post(() -> {
+                ViewGroup.MarginLayoutParams lp =
+                        (ViewGroup.MarginLayoutParams) binding.fab.getLayoutParams();
+                binding.fastScroller.setBottomInset(binding.fab.getHeight() + 2 * lp.bottomMargin);
+            });
             sizeThumbnailCache();
 
             updateStatus(DownloadManager.get(this).remaining(),

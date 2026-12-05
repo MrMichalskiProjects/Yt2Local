@@ -1,17 +1,24 @@
 package MrMichalski.yt2local.ui;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
 class ReorderCallback extends ItemTouchHelper.SimpleCallback {
 
+    interface Listener {
+        void onReorderDragChanged(boolean dragging);
+    }
+
     private final TrackAdapter adapter;
+    private final Listener listener;
     private boolean moved;
 
-    ReorderCallback(TrackAdapter adapter) {
+    ReorderCallback(TrackAdapter adapter, Listener listener) {
         super(ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0);
         this.adapter = adapter;
+        this.listener = listener;
     }
 
     @Override
@@ -33,6 +40,16 @@ class ReorderCallback extends ItemTouchHelper.SimpleCallback {
 
     @Override
     public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+    }
+
+    @Override
+    public void onSelectedChanged(@Nullable RecyclerView.ViewHolder holder, int actionState) {
+        super.onSelectedChanged(holder, actionState);
+        if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+            listener.onReorderDragChanged(true);
+        } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
+            listener.onReorderDragChanged(false);
+        }
     }
 
     @Override
