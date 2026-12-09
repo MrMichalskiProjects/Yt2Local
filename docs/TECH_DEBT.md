@@ -32,10 +32,10 @@ Domain failures are flattened to strings (`Async.Result.message()`, `Track.error
 Fix:
 - Add `AppException extends Exception` with `Kind { CANCELLED, NO_ACCESS, NOT_FOUND,
   BAD_FORMAT, STORAGE, NETWORK, ENGINE, UNKNOWN }`.
-- Throw it from `Saf`/`PlaylistStore`/`SourcesCodec`/`Ytdlp` instead of returning null or
+- Throw it from `Saf`/`PlaylistStore`/`PlaylistCodec`/`Ytdlp` instead of returning null or
   reusing `JSONException` for format errors.
-- Store a typed error on `Track` (add `errorKind` to the sources JSON, keep `error` as detail,
-  bump `SourcesCodec.VERSION`).
+- Store a typed error on `Track` (add `errorKind` to the playlist JSON, keep `error` as detail,
+  bump `PlaylistCodec.VERSION`).
 - `Async.Result` keeps the exception; add `kind()`; log unexpected exceptions with stack trace.
 - Narrow broad `catch (Exception)`; UI maps `Kind` to string resources, never displays raw messages.
 

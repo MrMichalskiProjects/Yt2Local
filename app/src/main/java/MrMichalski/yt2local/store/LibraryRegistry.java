@@ -106,7 +106,7 @@ public final class LibraryRegistry {
             try {
                 reachable = Saf.hasPersistedAccess(ctx, e.tree())
                         && Saf.listChildren(ctx, e.folder()).containsKey(
-                                e.slug + PlaylistStore.SOURCES_SUFFIX);
+                                e.slug + PlaylistStore.PLAYLIST_SUFFIX);
             } catch (Exception ex) {
                 reachable = false;
             }

@@ -7,31 +7,31 @@ import MrMichalski.yt2local.model.TrackState;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 public final class PlaylistReconciler {
 
-    public static final String LOCAL_ID_PREFIX = "local:";
+    private static final Set<String> AUDIO_EXTENSIONS = new HashSet<>();
+
+    static {
+        AUDIO_EXTENSIONS.add("opus");
+        AUDIO_EXTENSIONS.add("ogg");
+        AUDIO_EXTENSIONS.add("m4a");
+        AUDIO_EXTENSIONS.add("mp4");
+        AUDIO_EXTENSIONS.add("webm");
+        AUDIO_EXTENSIONS.add("mp3");
+        AUDIO_EXTENSIONS.add("flac");
+        AUDIO_EXTENSIONS.add("wav");
+        AUDIO_EXTENSIONS.add("aac");
+        AUDIO_EXTENSIONS.add("mka");
+    }
 
     private PlaylistReconciler() {
     }
 
-    public static boolean reconcile(Playlist playlist, List<M3uCodec.Entry> m3u,
-                                    Set<String> filesPresent) {
-        boolean changed = false;
-        changed |= syncPresence(playlist, filesPresent);
-        changed |= adoptUnknownEntries(playlist, m3u, filesPresent);
-        changed |= adoptExternalOrder(playlist, m3u);
-        if (changed) {
-            playlist.renumber();
-        }
-        return changed;
-    }
-
-    private static boolean syncPresence(Playlist playlist, Set<String> filesPresent) {
+    public static boolean syncPresence(Playlist playlist, Set<String> filesPresent) {
         boolean changed = false;
         for (Track t : playlist.tracks) {
             if (t.file == null) continue;
@@ -48,33 +48,7 @@ public final class PlaylistReconciler {
         return changed;
     }
 
-    private static boolean adoptUnknownEntries(Playlist playlist, List<M3uCodec.Entry> m3u,
-                                               Set<String> filesPresent) {
-        Set<String> known = new HashSet<>();
-        for (Track t : playlist.tracks) {
-            if (t.file != null) known.add(t.file);
-        }
-
-        boolean changed = false;
-        for (M3uCodec.Entry e : m3u) {
-            if (known.contains(e.path) || !filesPresent.contains(e.path)) continue;
-            if (e.path.indexOf('/') >= 0) continue;
-
-            Track t = new Track();
-            t.videoId = LOCAL_ID_PREFIX + e.path;
-            t.title = e.displayName != null ? e.displayName : stripExtension(e.path);
-            t.durationSec = e.durationSec;
-            t.file = e.path;
-            t.state = TrackState.DOWNLOADED;
-            t.order = playlist.tracks.size();
-            playlist.tracks.add(t);
-            known.add(e.path);
-            changed = true;
-        }
-        return changed;
-    }
-
-    private static boolean adoptExternalOrder(Playlist playlist, List<M3uCodec.Entry> m3u) {
+    public static boolean adoptExternalOrder(Playlist playlist, List<M3uCodec.Entry> m3u) {
         Map<String, Track> byFile = new HashMap<>();
         for (Track t : playlist.tracks) {
             if (t.isDownloaded()) byFile.put(t.file, t);
@@ -95,17 +69,41 @@ public final class PlaylistReconciler {
             return false;
         }
 
-        Iterator<Track> replacement = fromM3u.iterator();
+        int next = 0;
         for (int i = 0; i < playlist.tracks.size(); i++) {
             if (playlist.tracks.get(i).isDownloaded()) {
-                playlist.tracks.set(i, replacement.next());
+                playlist.tracks.set(i, fromM3u.get(next++));
             }
         }
         return true;
     }
 
-    private static String stripExtension(String name) {
+    public static boolean m3uChanged(Playlist playlist, String m3uText) {
+        if (playlist.m3uHash == null) return false;
+        if (playlist.m3uHash.equals(Hash.sha256Hex(m3uText))) return false;
+        return !m3uText.equals(M3uCodec.write(playlist));
+    }
+
+    public static List<String> untrackedFiles(Playlist playlist, Set<String> fileNames) {
+        Set<String> known = new HashSet<>();
+        for (Track t : playlist.tracks) {
+            if (t.file != null) known.add(t.file);
+        }
+
+        List<String> out = new ArrayList<>();
+        for (String name : fileNames) {
+            if (name == null || name.indexOf('/') >= 0) continue;
+            if (known.contains(name)) continue;
+            if (name.endsWith(PlaylistStore.PLAYLIST_SUFFIX)) continue;
+            if (name.endsWith(PlaylistStore.M3U_SUFFIX)) continue;
+            if (!AUDIO_EXTENSIONS.contains(extensionOf(name))) continue;
+            out.add(name);
+        }
+        return out;
+    }
+
+    private static String extensionOf(String name) {
         int dot = name.lastIndexOf('.');
-        return dot > 0 ? name.substring(0, dot) : name;
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(java.util.Locale.US);
     }
 }

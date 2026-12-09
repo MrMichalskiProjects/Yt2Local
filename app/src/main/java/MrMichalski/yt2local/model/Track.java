@@ -3,22 +3,23 @@ package MrMichalski.yt2local.model;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 
 public class Track {
 
-    public String videoId;
-
-    public int order;
+    public String id;
 
     public String title;
     @Nullable public String artist;
 
     public int durationSec;
 
-    @Nullable public String url;
+    public final Set<String> edited = new LinkedHashSet<>();
 
-    @Nullable public String channel;
+    public Origin origin = new Origin();
+    public Media media = new Media();
 
     @Nullable public String file;
 
@@ -32,19 +33,17 @@ public class Track {
 
     @Nullable public String error;
 
+    public transient boolean keepPreviousFile;
+
     public Track() {
     }
 
-    public Track(String videoId, String title, @Nullable String artist, int durationSec) {
-        this.videoId = videoId;
-        this.title = title;
-        this.artist = artist;
-        this.durationSec = durationSec;
-        this.url = watchUrl(videoId);
+    public boolean hasEdited(String field) {
+        return edited.contains(field);
     }
 
-    public static String watchUrl(String videoId) {
-        return "https://www.youtube.com/watch?v=" + videoId;
+    public void edit(String field) {
+        edited.add(field);
     }
 
     public String displayName() {
@@ -63,9 +62,14 @@ public class Track {
         return state == TrackState.DOWNLOADED && file != null;
     }
 
+    public boolean isOverridden() {
+        return origin.isRemote() && origin.key != null && media != null
+                && !origin.key.equals(media.key);
+    }
+
     @NonNull
     @Override
     public String toString() {
-        return "Track{" + videoId + " " + displayName() + " " + state + "}";
+        return "Track{" + id + " " + displayName() + " " + state + "}";
     }
 }

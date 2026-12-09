@@ -2,7 +2,8 @@ package MrMichalski.yt2local.engine;
 
 import androidx.annotation.Nullable;
 
-import MrMichalski.yt2local.model.Track;
+import MrMichalski.yt2local.model.SourceKey;
+import MrMichalski.yt2local.model.UpstreamEntry;
 
 import com.yausername.youtubedl_android.YoutubeDLException;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
@@ -13,7 +14,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public final class PlaylistResolver {
 
@@ -24,7 +28,8 @@ public final class PlaylistResolver {
         public String title;
         @Nullable public String playlistId;
         public String url;
-        public final List<Track> tracks = new ArrayList<>();
+        public String provider = "unknown";
+        public final List<UpstreamEntry> entries = new ArrayList<>();
         public int unavailableEntries;
     }
 
@@ -48,44 +53,65 @@ public final class PlaylistResolver {
         Resolved resolved = new Resolved();
         resolved.playlistId = optString(root, "id");
         resolved.url = firstNonNull(optString(root, "webpage_url"), url);
+        resolved.provider = provider(root, "unknown");
 
         JSONArray entries = root.optJSONArray("entries");
         if (entries == null) {
-            Track single = toTrack(root);
-            resolved.title = single != null ? single.title : "Untitled";
-            if (single != null) {
-                resolved.tracks.add(single);
-            } else {
+            resolved.title = firstNonNull(optString(root, "title"), "Untitled");
+            UpstreamEntry single = toEntry(root, resolved.provider, 1);
+            if (single == null) {
                 resolved.unavailableEntries++;
+            } else {
+                if (!single.available) resolved.unavailableEntries++;
+                resolved.entries.add(single);
             }
             return resolved;
         }
 
         resolved.title = firstNonNull(optString(root, "title"), "Untitled playlist");
+        Map<String, Integer> occurrences = new HashMap<>();
         for (int i = 0; i < entries.length(); i++) {
             JSONObject entry = entries.optJSONObject(i);
             if (entry == null) continue;
-            Track t = toTrack(entry);
-            if (t == null) {
+
+            String entryProvider = provider(entry, resolved.provider);
+            String id = optString(entry, "id");
+            String entryUrl = firstNonNull(optString(entry, "webpage_url"),
+                    firstNonNull(optString(entry, "url"), null));
+            String key = SourceKey.of(entryProvider, id, entryUrl);
+            if (SourceKey.FILE.equals(key)) {
                 resolved.unavailableEntries++;
                 continue;
             }
-            t.order = resolved.tracks.size();
-            resolved.tracks.add(t);
+
+            int occurrence = occurrences.merge(key, 1, Integer::sum);
+            UpstreamEntry e = toEntry(entry, entryProvider, occurrence);
+            if (e == null) {
+                resolved.unavailableEntries++;
+                continue;
+            }
+            if (!e.available) resolved.unavailableEntries++;
+            resolved.entries.add(e);
         }
         return resolved;
     }
 
     @Nullable
-    private static Track toTrack(JSONObject entry) {
+    private static UpstreamEntry toEntry(JSONObject entry, String provider, int occurrence) {
         String id = optString(entry, "id");
-        if (id == null) return null;
+        String webpage = firstNonNull(optString(entry, "webpage_url"),
+                optString(entry, "url"));
+        String url = webpage == null && "youtube".equals(provider) && id != null
+                ? "https://www.youtube.com/watch?v=" + id
+                : webpage;
+
+        String key = SourceKey.of(provider, id, url);
+        if (SourceKey.FILE.equals(key)) return null;
 
         String rawTitle = firstNonNull(optString(entry, "title"), id);
-        if (rawTitle.equals("[Private video]") || rawTitle.equals("[Deleted video]")
-                || rawTitle.equals("[Unavailable video]")) {
-            return null;
-        }
+        if (rawTitle == null) rawTitle = key;
+
+        boolean placeholder = isPlaceholder(rawTitle);
 
         String channel = firstNonNull(optString(entry, "channel"), optString(entry, "uploader"));
         String artistField = null;
@@ -94,16 +120,51 @@ public final class PlaylistResolver {
             artistField = artists.optString(0, null);
         }
 
-        TrackNaming.Named named = TrackNaming.from(rawTitle, channel, artistField);
+        String thumbnail = optString(entry, "thumbnail");
+        if (thumbnail == null) {
+            JSONArray thumbs = entry.optJSONArray("thumbnails");
+            if (thumbs != null && thumbs.length() > 0) {
+                JSONObject last = thumbs.optJSONObject(thumbs.length() - 1);
+                if (last != null) thumbnail = optString(last, "url");
+            }
+        }
 
-        Track t = new Track();
-        t.videoId = id;
-        t.title = named.title;
-        t.artist = named.artist;
-        t.channel = channel;
-        t.durationSec = (int) Math.round(entry.optDouble("duration", 0));
-        t.url = firstNonNull(optString(entry, "webpage_url"), Track.watchUrl(id));
-        return t;
+        UpstreamEntry e = new UpstreamEntry();
+        e.key = key;
+        e.occurrence = occurrence;
+        e.title = rawTitle;
+        e.channel = channel;
+        e.artist = artistField;
+        e.durationSec = (int) Math.round(entry.optDouble("duration", 0));
+        e.url = url;
+        e.thumbnail = thumbnail;
+        e.available = !placeholder;
+        return e;
+    }
+
+    private static boolean isPlaceholder(String title) {
+        return title.equals("[Private video]") || title.equals("[Deleted video]")
+                || title.equals("[Unavailable video]");
+    }
+
+    private static String provider(JSONObject o, String fallback) {
+        String ieKey = optString(o, "ie_key");
+        if (ieKey != null) {
+            String value = beforeColon(ieKey);
+            if (!value.isEmpty()) return value;
+        }
+        String extractor = optString(o, "extractor");
+        if (extractor != null) {
+            String value = beforeColon(extractor);
+            if (!value.isEmpty()) return value;
+        }
+        return fallback;
+    }
+
+    private static String beforeColon(String value) {
+        int colon = value.indexOf(':');
+        if (colon >= 0) value = value.substring(0, colon);
+        return value.trim().toLowerCase(Locale.US);
     }
 
     @Nullable

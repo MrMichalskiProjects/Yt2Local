@@ -43,14 +43,14 @@ public class PlaylistActivity extends AppCompatActivity
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (adapter != null && result.getData() != null) {
                     Intent data = result.getData();
-                    String videoId = data.getStringExtra(TrackActivity.RESULT_VIDEO_ID);
+                    String trackId = data.getStringExtra(TrackActivity.RESULT_TRACK_ID);
                     String[] changedIds = data.getStringArrayExtra(TrackActivity.RESULT_CHANGED_IDS);
                     boolean removed = data.getBooleanExtra(TrackActivity.RESULT_REMOVED, false);
                     int position = data.getIntExtra(TrackActivity.RESULT_POSITION, -1);
                     if (changedIds != null) {
                         for (String id : changedIds) adapter.notifyTrackChanged(id);
-                    } else if (videoId != null) {
-                        adapter.notifyTrackChanged(videoId);
+                    } else if (trackId != null) {
+                        adapter.notifyTrackChanged(trackId);
                     }
                     if (removed) adapter.notifyTrackRemoved(position);
                 }
@@ -111,6 +111,9 @@ public class PlaylistActivity extends AppCompatActivity
             }
             playlist = result.value;
             binding.toolbar.setTitle(playlist.title);
+            android.view.MenuItem open = binding.toolbar.getMenu()
+                    .findItem(R.id.action_open_source);
+            if (open != null) open.setVisible(playlist.sourceUrl() != null);
 
             adapter = new TrackAdapter(this, playlist.tracks, playlist.folderUri, this);
             ItemTouchHelper helper = new ItemTouchHelper(
@@ -161,8 +164,9 @@ public class PlaylistActivity extends AppCompatActivity
             return true;
         }
         if (id == R.id.action_open_source) {
-            if (playlist.sourceUrl != null) {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(playlist.sourceUrl)));
+            String source = playlist.sourceUrl();
+            if (source != null) {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(source)));
             }
             return true;
         }
@@ -202,7 +206,7 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     public void onTrackClicked(Track track) {
-        trackView.launch(TrackActivity.intent(this, folderUri, track.videoId));
+        trackView.launch(TrackActivity.intent(this, folderUri, track.id));
     }
 
     @Override
@@ -211,7 +215,6 @@ public class PlaylistActivity extends AppCompatActivity
         if (p == null) return;
         Async.io(() -> {
             synchronized (p) {
-                p.renumber();
                 PlaylistStore.save(this, p);
             }
             return true;
@@ -246,17 +249,17 @@ public class PlaylistActivity extends AppCompatActivity
     }
 
     @Override
-    public void onTrackProgress(String folderUri, String videoId, float percent, long eta) {
+    public void onTrackProgress(String folderUri, String trackId, float percent, long eta) {
         if (adapter != null && this.folderUri.equals(folderUri)) {
-            adapter.setProgress(videoId, percent);
+            adapter.setProgress(trackId, percent);
         }
     }
 
     @Override
-    public void onTrackFinished(String folderUri, String videoId, TrackState state, String error) {
+    public void onTrackFinished(String folderUri, String trackId, TrackState state, String error) {
         if (adapter == null || !this.folderUri.equals(folderUri)) return;
 
-        adapter.clearProgress(videoId);
+        adapter.clearProgress(trackId);
         sizeThumbnailCache();
         refreshRegistryCounts();
     }

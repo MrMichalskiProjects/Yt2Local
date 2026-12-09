@@ -11,7 +11,7 @@ Everything below the toolbar is centred on the X axis in a scroll view:
 [ cover art placeholder or embedded artwork ]
               Track name
               Author
-         Origin: unavailable
+       Origin: Chill Mix
           status text
         progress bar
 ```
@@ -25,7 +25,8 @@ Everything below the toolbar is centred on the X axis in a scroll view:
 - Status text shows `Downloading...`, `Not downloaded`, `Failed: ...` or `File missing`.
 - The progress bar sits directly under the status text and is visible only while the track is
   downloading.
-- `Origin: unavailable` is a literal placeholder. Origin data is not implemented.
+- The origin line names the remote playlist, says `added by you` for a manual track, and notes
+  when an upstream entry is unavailable or gone.
 
 Horizontal swipes move through the playlist. Swipe left goes to the next track, swipe right to the
 previous one. At the first or last track the gesture does nothing. Vertical scrolling is unaffected
@@ -61,8 +62,8 @@ decoded image covers the box without being oversampled. Prefetch into `CoverArtC
 target. The cache key includes `downloadedAt` and the box width, so a redownload and a rotate each
 decode the cover again.
 
-No cover-art field is added to `Track` and `SourcesCodec` is unchanged. Nothing is written next
-to the audio.
+No cover-art field is added to `Track` and `PlaylistCodec` stores only the upstream thumbnail URL.
+Nothing is written next to the audio.
 
 Consequences:
 
@@ -83,8 +84,9 @@ The pencil action opens one dialog with Name and Author fields.
 On save:
 
 1. Empty Name becomes `Untitled`, empty Author becomes `null`.
-2. `title` and `artist` are updated under the playlist lock.
-3. `PlaylistStore.save` rewrites both the sources file and the m3u8, so other players see the new
+2. `title` and `artist` are updated under the playlist lock, and both names are added to the
+   track's `edited` set so sync never overwrites them.
+3. `PlaylistStore.save` rewrites both the playlist JSON and the m3u8, so other players see the new
    display name.
 
 The audio file on disk is not renamed yet.
@@ -95,8 +97,13 @@ The audio file on disk is not renamed yet.
 
 Sets the track to pending, enqueues it through `DownloadManager`, and starts `DownloadService`.
 Works for pending, failed and missing tracks. For downloaded tracks the same action is labelled
-`Redownload` and replaces the existing audio. On API 29+ the WebM download is remuxed to Ogg, then
-`TITLE`, `ARTIST` and a YouTube cover image are written into the file. Older versions prefer M4A.
+`Redownload` and replaces the existing audio. A remote track with a file-swapped recording has no
+download URL, so the action becomes `Redownload original`: it restores `media` from the origin key
+and upstream URL first. When the new download replaces a file-swapped recording, the user's old
+file is moved to `trash/`, not deleted. A manual file track has nothing to download, so the item
+is hidden. On API
+29+ the WebM download is remuxed to Ogg, then `TITLE`, `ARTIST` and a YouTube cover image are
+written into the file. Older versions prefer M4A.
 
 ### Cancel download
 
@@ -108,26 +115,30 @@ cancels its yt-dlp process. Queued downloads for the track are skipped.
 A chooser offers `From URL` or `From file`. For a track that is not downloaded, the same action
 is labelled `Insert recording`.
 
-- **From URL** writes the new URL to `track.url`, marks the track pending and enqueues it. The old
-  audio stays on disk until the new download succeeds.
+- **From URL** writes the new URL to `media.key` and `media.url`, marks the track pending and
+  enqueues it. The old audio stays on disk until the new download succeeds. Because `origin` is
+  untouched, the track still matches its upstream entry. After the download, a `url:` media key
+  that differs from the origin key is replaced with the `<provider>:<id>` that yt-dlp reports, so
+  pasting the original URL stops counting as an override.
 - **From file** picks an audio document and copies it to an app cache file. All standard tags are
   cleared, then `TITLE` and `ARTIST` are set to the track values through `AudioTags`. Artwork is
   left as-is, so the new file keeps its own. The tagged file is copied into the playlist folder
   under a temporary
-  `swap-<videoId>.<ext>` name, outside the playlist lock.
+  `swap-<trackId>.<ext>` name, outside the playlist lock.
   Only after the copy succeeds is the old file moved into `trash/` (a missing old file is fine) and
   the copy renamed to the canonical track name. If tagging or copying fails the old file is
-  untouched. `format` becomes null; `bytes`, `downloadedAt` and `durationSec` (when readable) are
-  updated, and the track becomes downloaded. The extension comes from the display name, falling
-  back to the document's MIME type, then `m4a`. Formats without tagger support, such as WebM, are
-  rejected.
+  untouched. `media` becomes `{ key: "file", originalName }`, `format` becomes null; `bytes`,
+  `downloadedAt` and `durationSec` (when readable) are updated, and the track becomes downloaded.
+  The extension comes from the display name, falling back to the document's MIME type, then `m4a`.
+  Formats without tagger support, such as WebM, are rejected.
 
 After a swap that replaced an existing recording, a dialog offers:
 
 - **Move to trash**: leave the old file in `trash/`. It will not be deleted automatically.
 - **Delete permanently**: delete the trashed copy.
 - **Revert recording swap**: delete the new file, restore the old file from `trash/`, and restore
-  the track fields `file`, `bytes`, `format`, `durationSec`, `downloadedAt`, `state` and `error`.
+  the track fields `file`, `bytes`, `format`, `durationSec`, `downloadedAt`, `state`, `error` and
+  `media`.
 
 Dismissing the dialog keeps the old file in `trash/`.
 
@@ -139,9 +150,9 @@ For a downloaded track it opens a dialog with `Forget`, `Delete` and `Cancel`.
 
 - **Forget** opens a second confirmation dialog showing the full path of the playlist's
   `forgotten/` folder, then moves the audio there through `PlaylistStore.forgetAudio`, removes the
-  track and saves.
+  track and saves. A remote track also gets a tombstone so a later sync does not add it back.
 - **Delete** opens a second confirmation dialog, then deletes the audio through
-  `PlaylistStore.deleteAudio`, removes the track and saves.
+  `PlaylistStore.deleteAudio`, removes the track and saves. A remote track also gets a tombstone.
 
 For a track that is not downloaded it skips the choice and asks for a single `Remove` confirmation.
 

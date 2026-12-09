@@ -19,6 +19,7 @@ import MrMichalski.yt2local.engine.DownloadManager;
 import MrMichalski.yt2local.engine.PlaylistResolver;
 import MrMichalski.yt2local.engine.Ytdlp;
 import MrMichalski.yt2local.model.Playlist;
+import MrMichalski.yt2local.model.UpstreamEntry;
 import MrMichalski.yt2local.store.LibraryRegistry;
 import MrMichalski.yt2local.store.PlaylistStore;
 import MrMichalski.yt2local.store.Saf;
@@ -86,7 +87,7 @@ public class AddPlaylistActivity extends AppCompatActivity {
             }
             resolved = result.value;
             binding.previewTitle.setText(getString(R.string.fetched_summary,
-                    resolved.title, resolved.tracks.size()));
+                    resolved.title, availableCount(resolved.entries)));
             if (resolved.unavailableEntries > 0) {
                 binding.previewNote.setText(
                         getString(R.string.fetched_unavailable, resolved.unavailableEntries));
@@ -96,6 +97,14 @@ public class AddPlaylistActivity extends AppCompatActivity {
             }
             binding.previewCard.setVisibility(View.VISIBLE);
         });
+    }
+
+    private static int availableCount(List<UpstreamEntry> entries) {
+        int n = 0;
+        for (UpstreamEntry e : entries) {
+            if (e.available) n++;
+        }
+        return n;
     }
 
     private void save(boolean startDownloads) {
@@ -111,7 +120,7 @@ public class AddPlaylistActivity extends AppCompatActivity {
 
         Async.io(() -> {
             Playlist p = PlaylistStore.create(this, Saf.treeRoot(tree),
-                    r.title, r.playlistId, r.url, r.tracks);
+                    r.title, r.provider, r.playlistId, r.url, r.entries);
 
             LibraryRegistry reg = LibraryRegistry.load(this);
             reg.rememberRoot(tree);
