@@ -4,18 +4,21 @@ import androidx.annotation.Nullable;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class Playlist {
 
     public String title;
-    public String provider = "youtube";
 
-    @Nullable public String sourceId;
-    @Nullable public String sourceUrl;
+    public String createdAt;
 
-    public String importedAt;
-    @Nullable public String lastSyncedAt;
+    @Nullable public String m3uHash;
+
+    public final Map<String, Remote> remotes = new LinkedHashMap<>();
+
+    public final List<Tombstone> removed = new ArrayList<>();
 
     public final List<Track> tracks = new ArrayList<>();
 
@@ -23,42 +26,50 @@ public class Playlist {
 
     public String slug;
 
+    public transient boolean externalM3uChange;
+
+    public final transient List<String> externalM3uPaths = new ArrayList<>();
+
     public String m3uFileName() {
         return slug + ".m3u8";
     }
 
-    public String sourcesFileName() {
-        return slug + ".sources.json";
+    public String playlistFileName() {
+        return slug + ".yt2local.json";
     }
 
     @Nullable
-    public Track findByVideoId(String videoId) {
+    public Track findById(String id) {
         for (Track t : tracks) {
-            if (t.videoId.equals(videoId)) return t;
+            if (id != null && id.equals(t.id)) return t;
         }
         return null;
+    }
+
+    @Nullable
+    public Remote remote(@Nullable String ref) {
+        return ref == null ? null : remotes.get(ref);
+    }
+
+    @Nullable
+    public Remote firstRemote() {
+        return remotes.isEmpty() ? null : remotes.values().iterator().next();
+    }
+
+    @Nullable
+    public String sourceUrl() {
+        Remote r = firstRemote();
+        return r == null ? null : r.url;
     }
 
     public void move(int from, int to) {
         if (from < 0 || to < 0 || from >= tracks.size() || to >= tracks.size() || from == to) return;
         Collections.rotate(tracks.subList(Math.min(from, to), Math.max(from, to) + 1),
                 from < to ? -1 : 1);
-        renumber();
     }
 
     public void remove(Track track) {
         tracks.remove(track);
-        renumber();
-    }
-
-    public void renumber() {
-        for (int i = 0; i < tracks.size(); i++) {
-            tracks.get(i).order = i;
-        }
-    }
-
-    public void sortByOrder() {
-        Collections.sort(tracks, (a, b) -> Integer.compare(a.order, b.order));
     }
 
     public int countDownloaded() {
@@ -78,5 +89,16 @@ public class Playlist {
             }
         }
         return out;
+    }
+
+    public int countPresent(String remoteRef) {
+        int n = 0;
+        for (Track t : tracks) {
+            if (t.origin != null && t.origin.isRemote()
+                    && remoteRef.equals(t.origin.remote) && t.origin.isPresent()) {
+                n++;
+            }
+        }
+        return n;
     }
 }

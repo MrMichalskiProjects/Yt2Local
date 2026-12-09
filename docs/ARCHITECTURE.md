@@ -30,20 +30,28 @@ tests rather than instrumentation tests.
 
 | Class | Role |
 |---|---|
-| `Track` | One playlist entry. Identity is `videoId`, never the file name. |
-| `Playlist` | Title, source, ordered tracks, and the SAF folder URI as a string. Owns `move`, `remove`, `renumber`. |
+| `Track` | One playlist entry. Identity is `id`, never `videoId` or the file name. Holds `title`, `artist`, `durationSec`, `edited`, `origin`, `media` and flat file state. |
+| `Playlist` | Title, remotes, tombstones, ordered tracks, and the SAF folder URI as a string. Owns `move`, `remove`, `findById`. |
+| `Origin` | Why a track is in the playlist: `remote` (ref, key, occurrence, status, last-seen snapshot) or `manual`. |
+| `Media` | Where the current audio comes from: source key, download URL, original file name. |
+| `UpstreamSnapshot` | Last-seen upstream title, channel, duration, URL and thumbnail. |
+| `UpstreamEntry` | One fetched upstream item, including `available`. |
+| `Remote`, `Tombstone` | Upstream playlist registration and deleted-upstream marker. |
+| `PlaylistSync` | Merge, adopt-upstream-order and group helpers. Pure JVM code. |
+| `SourceKey`, `TrackIds` | Stable provider:id keys, URL fallback, random local ids. |
 | `TrackState` | `pending`, `downloading`, `downloaded`, `failed`, `missing`. |
-| `FileNames` | Sanitising for FAT32 and exFAT; extension parsing. |
+| `FileNames`, `TrackNaming` | Sanitising, extension parsing, artist/title guessing. |
 
 ### `store/` - the files are the database
 
 | Class | Role |
 |---|---|
 | `M3uCodec` | Reads and writes the extended M3U. Strictly standard, no custom directives. |
-| `SourcesCodec` | Reads and writes `.sources.json`. Refuses a foreign or newer-versioned file. |
-| `PlaylistReconciler` | Resolves disagreements between the JSON, the m3u8 and the actual folder. |
-| `PlaylistStore` | Loads and saves a playlist folder; creates folders; imports downloaded audio. |
+| `PlaylistCodec` | Reads and writes `.yt2local.json`. Refuses a foreign or newer-versioned file. |
+| `PlaylistReconciler` | Presence reconciliation, external m3u8 order adoption, untracked file list. |
+| `PlaylistStore` | Loads and saves a playlist folder; creates folders; imports downloaded audio; keeps `m3uHash`. |
 | `Saf` | Storage Access Framework helpers. Every write in the app goes through here. |
+| `Hash` | SHA-256 hex for the m3u8 change check. |
 | `LibraryRegistry` | `filesDir/library.json`: where playlists live, plus cached counts. |
 | `Timestamps` | ISO-8601 UTC. Uses `SimpleDateFormat` because minSdk 24 predates `java.time`. |
 
@@ -52,13 +60,13 @@ tests rather than instrumentation tests.
 | Class | Role |
 |---|---|
 | `Ytdlp` | Java-facing wrapper over the Kotlin bindings. The only file that touches them. |
-| `PlaylistResolver` | Playlist URL to track list, via `--flat-playlist --dump-single-json`. |
-| `TrackNaming` | Guesses artist and title from the video title and channel. |
+| `PlaylistResolver` | Playlist URL to `UpstreamEntry` list, via `--flat-playlist --dump-single-json`. Provider comes from the extractor key. Keeps unavailable entries flagged. |
+| `TrackNaming` | Moved to `model/`; guesses artist and title from the video title and channel. |
 | `AudioTags` | Clears standard tags and writes title, artist and artwork with the Kaned1as jaudiotagger fork. |
 | `AndroidArtwork` | Jaudiotagger artwork implementation using `BitmapFactory` instead of `javax.imageio`. |
 | `OggRemuxer` | Remuxes Opus from WebM to Ogg with `MediaExtractor` and `MediaMuxer` on API 29+. |
-| `YoutubeCoverArt` | Fetches a YouTube cover image, trying maxresdefault down to default. |
-| `DownloadManager` | The work queue: parallel workers, per-track cancel, debounced writes, progress fan-out. |
+| `YoutubeCoverArt` | Fetches YouTube covers by key, or the upstream snapshot thumbnail for other providers. |
+| `DownloadManager` | The work queue: parallel workers keyed by track `id`, per-track cancel, debounced writes, progress fan-out. |
 | `Settings` | Parallelism and request delay, in SharedPreferences. |
 
 ### `ui/` - Material 3 views
@@ -138,21 +146,25 @@ rebuilds the truth from the folder contents on next open.
 
 **Adding a playlist.** Resolve with `--flat-playlist` first, which reads listing pages only and
 never touches individual videos, so a thousand items resolve in seconds. Show the user the title
-and count. Only then create the folder, write both files with every track `pending`, record the
-location in the registry, and enqueue.
+and count. Only then create the folder, register one remote, write both files with every track
+`pending`, record the location in the registry, and enqueue.
 
-**Downloading a track.** Mark `downloading` → yt-dlp into a private temp dir → copy into the SAF
-folder as `NNN - Artist - Title.ext` → delete any stale file from a previous attempt under a
-different extension → record file name, size, format id and timestamp → mark the session dirty.
-Failures record the first `ERROR:` line from yt-dlp's stderr and mark the track `failed`.
+**Downloading a track.** Mark `downloading`, run yt-dlp into a private temp dir, copy into the SAF
+folder as `NNN - Artist - Title.ext`, delete any stale file from a previous attempt under a
+different extension, record file name, size, format id and timestamp, then mark the session dirty.
+The download uses `media.url`, and workers find their track by local `id`. Failures record the
+first `ERROR:` line from yt-dlp's stderr and mark the track `failed`.
 
 **Opening a playlist.** If it is mid-download, reuse the instance the workers are mutating.
-Otherwise read both files, list the folder, reconcile, and write back immediately if anything
-changed - so an external edit is absorbed once rather than re-detected forever.
+Otherwise read both files, list the folder, reconcile presence, and write back immediately if
+anything changed or the m3u8 hash no longer matches.
 
-**Reordering.** Dragging only moves items in memory. `ReorderCallback` fires once when the gesture
-ends, then the playlist is renumbered and both files written. Dragging across fifty rows is one
-write, not fifty.
+**Reordering.** Dragging only moves `Track` objects in the in-memory list, which is the placement
+order. `ReorderCallback` fires once when the gesture ends, then both files are written. Dragging
+across fifty rows is one write, not fifty.
+
+**Syncing.** Not exposed in the UI yet. `PlaylistSync.merge` takes a fetched `UpstreamEntry` list,
+matches by remote/key/occurrence and edits the playlist in place; `adoptUpstreamOrder` reorders it.
 
 ## Decisions and why
 
@@ -161,15 +173,20 @@ source of truth that can disagree with the disk, and would make a folder copied 
 meaningless. `library.json` is a pure index of locations plus cached counts; deleting it loses
 nothing but the list.
 
-**The JSON is keyed by video id, not an ordered array.** This is the load-bearing decision in the
-format. Reordering in another player rewrites only the m3u8 and cannot desync the sources file,
-and a track's provenance survives its audio file being renamed or re-downloaded.
+**A track has a local id, an origin and a media source.** `id` never changes and survives file
+renames and redownloads. `origin` is why the track is in the playlist and is what sync matches.
+`media` is where the audio comes from, so replacing the recording does not detach the track from
+its upstream entry.
 
-**The m3u8 owns order.** It is the file other programs read and rewrite, so it has to be
-authoritative for the one thing they change. The reconciler adopts an external reorder while
-holding pending tracks in their existing slots, so reordering the ten downloaded tracks of a
-half-finished playlist does not sweep the other ninety to the end. A stale m3u8 that does not
-account for every downloaded track is not trusted to reorder anything.
+**The JSON owns order, the m3u8 is an export.** `order` is an array of local ids and the only
+place position exists. The m3u8 is rewritten from it on every save and carries a hash. If another
+program changes the m3u8, the app can adopt its order by file name through
+`PlaylistReconciler.adoptExternalOrder`. A stale m3u8 that does not account for every downloaded
+track is not trusted to reorder anything.
+
+**Anchors are derived, not stored.** A manual or gone track stays put when a neighbour is deleted,
+because its anchor is recomputed from the nearest upstream track above it. No chain repair is
+needed.
 
 **No ffmpeg.** It exists to convert formats and write tags. Conversion is unwanted, and tags can be
 had from a pure-Java tagger. Dropping it removes about 33 MB per ABI, roughly three quarters of
@@ -190,15 +207,19 @@ universal APK carries four copies.
 
 ## Testing
 
-22 JVM unit tests, no instrumentation tests yet.
+79 JVM unit tests, no instrumentation tests yet.
 
 ```bash
 ./gradlew :app:testDebugUnitTest
 ```
 
-Covered: format round trips, malformed and foreign input, CRLF and float durations in m3u8, every
-reconciler branch, artist/title heuristics, file name sanitising, reorder arithmetic, fast scroller
-thumb and jump math.
+Covered: playlist codec round trips, foreign and newer input, source keys and URL normalization,
+track id generation, every sync step (match before mutation, edited fields kept, overridden
+duration kept, duplicates and tombstones, insertion after a group and after START, gone with keep
+and forget, safety aborts and forced apply, unavailable entries), adopt-upstream-order, every row
+of the neighbour table, presence reconciliation, external order adoption, untracked files, the
+m3u8 hash, yt-dlp source-key parsing and NA handling, artist/title heuristics, file name
+sanitising, reorder arithmetic, fast scroller thumb and jump math.
 
 Not covered: anything touching Android. SAF I/O, the yt-dlp process, the service and the UI have
 no automated coverage and have not been run on a device.
@@ -234,11 +255,14 @@ work; WebM is rejected.
 
 Downloads are tagged in `DownloadManager.runOne` before `PlaylistStore.importAudio` copies the
 file into SAF. On API 29+ a WebM Opus download is first remuxed to Ogg, so the tagger can handle
-it. On older versions yt-dlp prefers M4A. The app then writes `TITLE`, `ARTIST` and the YouTube
-cover. A remux or tagging failure does not fail the download; WebM then stays untagged.
+it. On older versions yt-dlp prefers M4A. The app then writes `TITLE`, `ARTIST` and cover art. A
+`youtube:` media key resolves the cover through `i.ytimg.com`; other providers use the upstream
+snapshot thumbnail. A remux or tagging failure does not fail the download; WebM then stays
+untagged.
 
 ### Supporting other sites
 
-yt-dlp handles a thousand sites already. `PlaylistResolver` assumes YouTube only in
-`TrackNaming`'s Topic-channel heuristic and in the `provider` field. Everything downstream is
-source-agnostic.
+yt-dlp handles a thousand sites already. `PlaylistResolver` takes the provider from the entry's
+extractor key and builds `provider:id` source keys, so YouTube is no longer hardcoded. `TrackNaming`
+still contains YouTube-specific heuristics, and `YoutubeCoverArt` uses the YouTube image host only
+for `youtube:` keys. Everything else downstream is source-agnostic.

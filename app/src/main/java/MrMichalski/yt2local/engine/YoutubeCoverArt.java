@@ -5,6 +5,10 @@ import android.util.Log;
 
 import androidx.annotation.Nullable;
 
+import MrMichalski.yt2local.model.Media;
+import MrMichalski.yt2local.model.SourceKey;
+import MrMichalski.yt2local.model.UpstreamSnapshot;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,8 +43,20 @@ public final class YoutubeCoverArt {
     }
 
     @Nullable
+    public static Image fetch(@Nullable Media media, @Nullable UpstreamSnapshot upstream) {
+        String videoId = media == null ? null : SourceKey.youtubeId(media.key);
+        if (videoId != null && !videoId.isEmpty()) {
+            return fetch(videoId);
+        }
+        if (upstream != null && upstream.thumbnail != null && !upstream.thumbnail.isEmpty()) {
+            return download(upstream.thumbnail);
+        }
+        return null;
+    }
+
+    @Nullable
     public static Image fetch(String videoId) {
-        if (videoId == null || videoId.isEmpty() || videoId.startsWith("local:")) {
+        if (videoId == null || videoId.isEmpty()) {
             return null;
         }
 

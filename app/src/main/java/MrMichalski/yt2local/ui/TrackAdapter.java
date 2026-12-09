@@ -58,23 +58,23 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
 
     @Override
     public long getItemId(int position) {
-        return tracks.get(position).videoId.hashCode();
+        return tracks.get(position).id.hashCode();
     }
 
-    void setProgress(String videoId, float percent) {
-        progress.put(videoId, percent);
-        int index = indexOf(videoId);
+    void setProgress(String trackId, float percent) {
+        progress.put(trackId, percent);
+        int index = indexOf(trackId);
         if (index >= 0) notifyItemChanged(index, "progress");
     }
 
-    void clearProgress(String videoId) {
-        progress.remove(videoId);
-        int index = indexOf(videoId);
+    void clearProgress(String trackId) {
+        progress.remove(trackId);
+        int index = indexOf(trackId);
         if (index >= 0) notifyItemChanged(index);
     }
 
-    void notifyTrackChanged(String videoId) {
-        int index = indexOf(videoId);
+    void notifyTrackChanged(String trackId) {
+        int index = indexOf(trackId);
         if (index >= 0) notifyItemChanged(index);
     }
 
@@ -82,9 +82,9 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
         if (position >= 0 && position <= tracks.size()) notifyItemRemoved(position);
     }
 
-    private int indexOf(String videoId) {
+    private int indexOf(String trackId) {
         for (int i = 0; i < tracks.size(); i++) {
-            if (tracks.get(i).videoId.equals(videoId)) return i;
+            if (tracks.get(i).id.equals(trackId)) return i;
         }
         return -1;
     }
@@ -169,7 +169,7 @@ class TrackAdapter extends RecyclerView.Adapter<TrackAdapter.VH> {
     private void bindState(VH holder, Track t) {
         ItemTrackBinding b = holder.binding;
         android.content.Context ctx = holder.itemView.getContext();
-        Float pct = progress.get(t.videoId);
+        Float pct = progress.get(t.id);
 
         int accent = MaterialColors.getColor(b.status, androidx.appcompat.R.attr.colorPrimary);
         int error = MaterialColors.getColor(b.status, androidx.appcompat.R.attr.colorError);

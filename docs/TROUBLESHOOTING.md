@@ -58,29 +58,26 @@ The library screen drops entries it cannot reach. Two causes:
 - **The folder was deleted or the storage unmounted.** Reinsert the card and use **Refresh**.
 - **The folder permission was revoked**, which happens if the app's storage access was cleared in
   Android settings. Re-add the playlist by pointing the folder picker at the existing folder. The
-  `.sources.json` inside is read back intact, download state and all, so nothing is re-downloaded.
+  `.yt2local.json` inside is read back intact, download state and all, so nothing is re-downloaded.
 
 This is the payoff of having no database: the folder is self-describing, so losing the app's index
 costs only the list of locations.
 
 ## Reordering in another player did not stick
 
-The app adopts an external reorder only when the `.m3u8` accounts for **exactly** the tracks it
-believes are downloaded. If the file is stale or partial, the order is left alone rather than
-guessed at.
+The JSON owns order. The `.m3u8` is an export rewritten from `order` on every save, and a hash of
+the last written m3u8 is stored in the JSON. `PlaylistReconciler.adoptExternalOrder` can adopt an
+m3u8 order by file name, but no screen asks about it yet, so opening a playlist with an externally
+edited m3u8 rewrites the file from the JSON.
 
-The usual cause is the other player rewriting the m3u8 while a download was in flight, so the two
-disagree about what exists. Reopen the playlist once downloads have finished and the reorder is
-picked up.
-
-Note that pending tracks are not in the m3u8 at all, by design: listing a file that does not exist
-yet would show as a broken entry in every player. Their positions come from the JSON.
+Pending tracks are not in the m3u8 at all, by design: listing a file that does not exist yet would
+show as a broken entry in every player. Their positions live only in `order`.
 
 ## Other music players show file names instead of track titles
 
 Tracks downloaded before tagging was added, or downloaded as WebM fallback on older API levels,
 may still have no embedded tags. Current Ogg and M4A downloads get `TITLE` and `ARTIST` written
-during import. Metadata also lives in the `.sources.json` and in the m3u8's `#EXTINF` lines.
+during import. Metadata also lives in the `.yt2local.json` and in the m3u8's `#EXTINF` lines.
 
 **Open the `.m3u8` rather than the folder** and players will show proper titles. Browsing the bare
 directory falls back to file names, which is why they are `NNN - Artist - Title.ext`.

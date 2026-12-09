@@ -4,21 +4,21 @@ Downloads a YouTube playlist to a folder on your phone as real audio files, plus
 any music player can open.
 
 A playlist becomes a self-describing folder: the audio, an `.m3u8` that VLC or Poweramp will play
-directly, and a `.sources.json` recording which video each file came from. Copy the folder to a
-PC and nothing is lost. There is no database, so the app can never disagree with the disk.
+directly, and a `.yt2local.json` holding the playlist itself. Copy the folder to a PC and nothing
+is lost. There is no database, so the app can never disagree with the disk.
 
 ```
 Music/Yt2Local/Chill Mix/
 ├── Chill Mix.m3u8                                  play this anywhere
-├── Chill Mix.sources.json                          where each file came from
+├── Chill Mix.yt2local.json                         source of truth
 ├── 001 - Rick Astley - Never Gonna Give You Up.opus
 └── 002 - Daft Punk - Around the World.m4a
 ```
 
 ## Status
 
-Builds clean, and 34 unit tests cover the playlist codecs, the reconciler and the artist/title
-heuristics. **The app has not been run on a device yet** - no hardware or emulator was available
+Builds clean, and 79 unit tests cover the playlist codec, sync and the artist/title heuristics.
+**The app has not been run on a device yet** - no hardware or emulator was available
 during development, so the SAF folder picker, the yt-dlp process, the foreground service and every
 screen are unverified. See [First run](#first-run) for what to check.
 
@@ -117,7 +117,7 @@ Since nothing has been exercised on hardware yet, this is the order worth testin
 1. Launch. First start unpacks the bundled Python runtime, which takes a few seconds in the
    background.
 2. Add a short public playlist, five or ten tracks, and pick a folder.
-3. Confirm audio files appear beside a valid `.m3u8` and `.sources.json`.
+3. Confirm audio files appear beside a valid `.m3u8` and `.yt2local.json`.
 4. Open the `.m3u8` in another music player and confirm it plays.
 5. Reorder the playlist in that other player, reopen it here, and confirm the new order is adopted.
 6. Delete an audio file outside the app and reopen: the track should show as missing.

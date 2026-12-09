@@ -155,9 +155,9 @@ public final class DownloadManager {
         List<Track> toRun = new ArrayList<>(tracks.size());
         synchronized (shared) {
             for (Track requested : tracks) {
-                Track t = shared.findByVideoId(requested.videoId);
+                Track t = shared.findById(requested.id);
                 if (t == null || t.state == TrackState.DOWNLOADING || t.isDownloaded()) continue;
-                if (t.url == null) continue;
+                if (t.media == null || !t.media.hasUrl()) continue;
                 t.state = TrackState.DOWNLOADING;
                 t.error = null;
                 toRun.add(t);
@@ -202,7 +202,7 @@ public final class DownloadManager {
 
     public void cancel(Playlist playlist, Track track) {
         Playlist shared = attach(playlist);
-        Track t = shared.findByVideoId(track.videoId);
+        Track t = shared.findById(track.id);
         if (t == null) return;
 
         String pid = processId(shared, t);
@@ -215,7 +215,7 @@ public final class DownloadManager {
 
         Ytdlp.cancel(pid);
         markDirty(shared);
-        notifyFinished(shared.folderUri, t.videoId, TrackState.PENDING, null);
+        notifyFinished(shared.folderUri, t.id, TrackState.PENDING, null);
         notifyQueue();
         writer.execute(this::flushDirty);
     }
@@ -250,7 +250,7 @@ public final class DownloadManager {
                 }
             }
             markDirty(playlist);
-            notifyFinished(playlist.folderUri, track.videoId, TrackState.PENDING, null);
+            notifyFinished(playlist.folderUri, track.id, TrackState.PENDING, null);
             return;
         }
 
@@ -262,17 +262,26 @@ public final class DownloadManager {
             Ytdlp.ensureInit(appContext);
 
             Ytdlp.Downloaded downloaded = Ytdlp.download(
-                    track.url, temp, pid, Settings.sleepRequests(appContext),
-                    (percent, eta, line) -> notifyProgress(playlist.folderUri, track.videoId,
+                    track.media.url, temp, pid, Settings.sleepRequests(appContext),
+                    (percent, eta, line) -> notifyProgress(playlist.folderUri, track.id,
                             percent, eta));
 
             File media = prepareDownloadedMedia(track, temp, downloaded.file);
+
+            String previousFile;
+            synchronized (playlist) {
+                previousFile = track.file;
+            }
+            if (track.keepPreviousFile && previousFile != null) {
+                PlaylistStore.trashAudio(appContext, playlist, previousFile);
+                track.keepPreviousFile = false;
+            }
 
             String extension = FileNames.extensionOf(media.getName(), "m4a");
             String fileName;
             synchronized (playlist) {
                 int position = playlist.tracks.indexOf(track);
-                fileName = track.fileNameFor(position >= 0 ? position : track.order, extension);
+                fileName = track.fileNameFor(position >= 0 ? position : 0, extension);
             }
 
             PlaylistStore.importAudio(appContext, playlist, media, fileName);
@@ -286,6 +295,12 @@ public final class DownloadManager {
                 track.file = fileName;
                 track.bytes = media.length();
                 track.format = downloaded.formatId;
+                if (downloaded.sourceKey != null && track.media != null
+                        && track.origin != null && track.media.key != null
+                        && track.media.key.startsWith("url:")
+                        && !track.media.key.equals(track.origin.key)) {
+                    track.media.key = downloaded.sourceKey;
+                }
                 track.downloadedAt = Timestamps.now();
                 track.state = TrackState.DOWNLOADED;
                 track.error = null;
@@ -300,7 +315,7 @@ public final class DownloadManager {
             result = TrackState.PENDING;
         } catch (Exception e) {
             error = shortMessage(e);
-            Log.w(TAG, "download failed for " + track.videoId, e);
+            Log.w(TAG, "download failed for " + track.id, e);
         } finally {
             synchronized (playlist) {
                 if (result != TrackState.DOWNLOADED) {
@@ -311,7 +326,7 @@ public final class DownloadManager {
             markDirty(playlist);
             cancelled.remove(pid);
             deleteRecursively(temp);
-            notifyFinished(playlist.folderUri, track.videoId, result, error);
+            notifyFinished(playlist.folderUri, track.id, result, error);
             if (!isBusy()) {
                 writer.execute(this::flushDirty);
             }
@@ -336,7 +351,8 @@ public final class DownloadManager {
         }
 
         try {
-            YoutubeCoverArt.Image cover = YoutubeCoverArt.fetch(track.videoId);
+            YoutubeCoverArt.Image cover = YoutubeCoverArt.fetch(track.media,
+                    track.origin == null ? null : track.origin.upstream);
             if (cover != null) {
                 AudioTags.writeArtwork(media, cover.bytes, cover.mime);
             }
@@ -348,7 +364,7 @@ public final class DownloadManager {
     }
 
     private static String processId(Playlist playlist, Track track) {
-        return Integer.toHexString(playlist.folderUri.hashCode()) + "-" + track.videoId;
+        return Integer.toHexString(playlist.folderUri.hashCode()) + "-" + track.id;
     }
 
     private synchronized void markDirty(Playlist playlist) {

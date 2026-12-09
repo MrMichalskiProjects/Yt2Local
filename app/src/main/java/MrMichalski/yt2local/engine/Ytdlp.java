@@ -6,14 +6,14 @@ import android.util.Log;
 
 import androidx.annotation.Nullable;
 
+import MrMichalski.yt2local.model.SourceKey;
+
 import com.yausername.youtubedl_android.YoutubeDL;
 import com.yausername.youtubedl_android.YoutubeDLException;
 import com.yausername.youtubedl_android.YoutubeDLRequest;
 import com.yausername.youtubedl_android.YoutubeDLResponse;
 
 import java.io.File;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import kotlin.Unit;
 import kotlin.jvm.functions.Function3;
@@ -21,9 +21,6 @@ import kotlin.jvm.functions.Function3;
 public final class Ytdlp {
 
     private static final String TAG = "Ytdlp";
-
-    private static final Pattern FORMAT_LINE =
-            Pattern.compile("Downloading \\d+ format\\(s\\):\\s*(\\S+)");
 
     private static volatile boolean initialized;
 
@@ -37,10 +34,12 @@ public final class Ytdlp {
     public static final class Downloaded {
         public final File file;
         @Nullable public final String formatId;
+        @Nullable public final String sourceKey;
 
-        Downloaded(File file, @Nullable String formatId) {
+        Downloaded(File file, @Nullable String formatId, @Nullable String sourceKey) {
             this.file = file;
             this.formatId = formatId;
+            this.sourceKey = sourceKey;
         }
     }
 
@@ -97,6 +96,9 @@ public final class Ytdlp {
         request.addOption("--no-mtime");
         request.addOption("--retries", 3);
         request.addOption("--no-warnings");
+        request.addOption("--progress");
+        request.addOption("--print",
+                "after_move:YT2LOCAL %(extractor_key)s %(id)s %(format_id)s");
         if (sleepRequestsSec > 0) {
             request.addOption("--sleep-requests", sleepRequestsSec);
         }
@@ -115,7 +117,8 @@ public final class Ytdlp {
             throw new YoutubeDLException("yt-dlp reported success but produced no file\n"
                     + response.getErr());
         }
-        return new Downloaded(produced, formatIdFrom(response.getOut()));
+        return new Downloaded(produced, formatIdFrom(response.getOut()),
+                sourceKeyFrom(response.getOut()));
     }
 
     public static void cancel(String processId) {
@@ -140,8 +143,43 @@ public final class Ytdlp {
 
     @Nullable
     private static String formatIdFrom(String stdout) {
+        String[] parts = markerLine(stdout);
+        if (parts == null || parts.length < 4) return null;
+        return notMissing(parts[3]);
+    }
+
+    @Nullable
+    static String sourceKeyFrom(@Nullable String stdout) {
+        String[] parts = markerLine(stdout);
+        if (parts == null || parts.length < 3) return null;
+
+        String provider = notMissing(parts[1]);
+        String id = notMissing(parts[2]);
+        if (provider == null || id == null) return null;
+
+        int colon = provider.indexOf(':');
+        if (colon >= 0) provider = provider.substring(0, colon);
+        provider = provider.trim().toLowerCase(java.util.Locale.US);
+        if (provider.isEmpty()) return null;
+        return SourceKey.build(provider, id);
+    }
+
+    @Nullable
+    private static String[] markerLine(@Nullable String stdout) {
         if (stdout == null) return null;
-        Matcher m = FORMAT_LINE.matcher(stdout);
-        return m.find() ? m.group(1) : null;
+        for (String rawLine : stdout.split("\r\n|\r|\n")) {
+            String line = rawLine.trim();
+            if (!line.startsWith("YT2LOCAL ")) continue;
+            return line.split("\\s+");
+        }
+        return null;
+    }
+
+    @Nullable
+    private static String notMissing(@Nullable String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("NA")) return null;
+        return trimmed;
     }
 }

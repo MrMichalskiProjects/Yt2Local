@@ -1,4 +1,4 @@
-package MrMichalski.yt2local.engine;
+package MrMichalski.yt2local.model;
 
 import androidx.annotation.Nullable;
 
@@ -13,7 +13,7 @@ public final class TrackNaming {
         @Nullable public final String artist;
         public final String title;
 
-        Named(@Nullable String artist, String title) {
+        public Named(@Nullable String artist, String title) {
             this.artist = artist;
             this.title = title;
         }

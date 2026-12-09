@@ -50,7 +50,11 @@ import MrMichalski.yt2local.databinding.DialogSwapResultBinding;
 import MrMichalski.yt2local.engine.AudioTags;
 import MrMichalski.yt2local.engine.DownloadManager;
 import MrMichalski.yt2local.model.FileNames;
+import MrMichalski.yt2local.model.Media;
 import MrMichalski.yt2local.model.Playlist;
+import MrMichalski.yt2local.model.Remote;
+import MrMichalski.yt2local.model.SourceKey;
+import MrMichalski.yt2local.model.Tombstone;
 import MrMichalski.yt2local.model.Track;
 import MrMichalski.yt2local.model.TrackState;
 import MrMichalski.yt2local.store.PlaylistStore;
@@ -61,9 +65,9 @@ import MrMichalski.yt2local.util.Async;
 public class TrackActivity extends AppCompatActivity implements DownloadManager.Listener {
 
     private static final String EXTRA_FOLDER = "folderUri";
-    private static final String EXTRA_VIDEO_ID = "videoId";
+    private static final String EXTRA_TRACK_ID = "trackId";
 
-    static final String RESULT_VIDEO_ID = "resultVideoId";
+    static final String RESULT_TRACK_ID = "resultTrackId";
     static final String RESULT_CHANGED_IDS = "resultChangedIds";
     static final String RESULT_REMOVED = "resultRemoved";
     static final String RESULT_POSITION = "resultPosition";
@@ -77,7 +81,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     private ActivityTrackBinding binding;
 
     private String folderUri;
-    private String videoId;
+    private String trackId;
 
     @Nullable private Playlist playlist;
     @Nullable private Track track;
@@ -109,10 +113,10 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 if (uri != null) swapCoverArtFromFile(uri);
             });
 
-    public static Intent intent(Context ctx, String folderUri, String videoId) {
+    public static Intent intent(Context ctx, String folderUri, String trackId) {
         Intent i = new Intent(ctx, TrackActivity.class);
         i.putExtra(EXTRA_FOLDER, folderUri);
-        i.putExtra(EXTRA_VIDEO_ID, videoId);
+        i.putExtra(EXTRA_TRACK_ID, trackId);
         return i;
     }
 
@@ -123,7 +127,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         setContentView(binding.getRoot());
 
         folderUri = getIntent().getStringExtra(EXTRA_FOLDER);
-        videoId = getIntent().getStringExtra(EXTRA_VIDEO_ID);
+        trackId = getIntent().getStringExtra(EXTRA_TRACK_ID);
 
         binding.toolbar.setNavigationOnClickListener(v -> finish());
         binding.toolbar.setOnMenuItemClickListener(this::onMenu);
@@ -179,14 +183,14 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
     }
 
     private void markChanged() {
-        markChanged(videoId);
+        markChanged(trackId);
     }
 
     private void markChanged(@Nullable String id) {
         changed = true;
         if (id != null) changedIds.add(id);
         Intent data = new Intent();
-        data.putExtra(RESULT_VIDEO_ID, id != null ? id : videoId);
+        data.putExtra(RESULT_TRACK_ID, id != null ? id : trackId);
         data.putExtra(RESULT_CHANGED_IDS, changedIds.toArray(new String[0]));
         data.putExtra(RESULT_REMOVED, false);
         setResult(RESULT_OK, data);
@@ -194,7 +198,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
     private void markRemoved(String id, int position) {
         Intent data = new Intent();
-        data.putExtra(RESULT_VIDEO_ID, id);
+        data.putExtra(RESULT_TRACK_ID, id);
         data.putExtra(RESULT_CHANGED_IDS, changedIds.toArray(new String[0]));
         data.putExtra(RESULT_REMOVED, true);
         data.putExtra(RESULT_POSITION, position);
@@ -215,7 +219,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             }
             playlist = result.value;
             synchronized (playlist) {
-                track = playlist.findByVideoId(videoId);
+                track = playlist.findById(trackId);
             }
             if (track == null) {
                 Snackbars.show(binding.getRoot(), getString(R.string.track_not_found));
@@ -260,7 +264,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 .alpha(0f)
                 .setDuration(160)
                 .withEndAction(() -> {
-                    videoId = next.videoId;
+                    trackId = next.id;
                     track = next;
                     progressPercent = -1f;
                     pendingSwap = null;
@@ -290,11 +294,28 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         binding.artist.setText(t.artist == null || t.artist.isEmpty()
                 ? getString(R.string.track_unknown_artist)
                 : t.artist);
-        binding.origin.setText(R.string.track_origin_unavailable);
+        binding.origin.setText(originText(t));
         renderMetadataWarning();
 
         bindState();
         updateMenu();
+    }
+
+    private String originText(Track t) {
+        if (t.origin == null || t.origin.isManual()) {
+            return getString(R.string.track_origin_manual);
+        }
+        Playlist p = playlist;
+        Remote remote = p == null ? null : p.remote(t.origin.remote);
+        String name = remote != null && remote.title != null && !remote.title.isEmpty()
+                ? remote.title : t.origin.remote;
+        if (t.origin.isGone()) {
+            return getString(R.string.track_origin_gone, name);
+        }
+        if (t.origin.isUnavailable()) {
+            return getString(R.string.track_origin_unavailable_remote, name);
+        }
+        return getString(R.string.track_origin_remote, name);
     }
 
     private void renderMetadataWarning() {
@@ -544,8 +565,12 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
         menu.findItem(R.id.action_edit).setVisible(t != null);
         MenuItem download = menu.findItem(R.id.action_download);
-        download.setVisible(t != null && !downloading);
-        download.setTitle(downloaded ? R.string.redownload : R.string.download);
+        download.setVisible(t != null && !downloading && canDownload(t));
+        if (t != null && needsOriginal(t)) {
+            download.setTitle(R.string.redownload_original);
+        } else {
+            download.setTitle(downloaded ? R.string.redownload : R.string.download);
+        }
         menu.findItem(R.id.action_cancel_download).setVisible(downloading);
         MenuItem recording = menu.findItem(R.id.action_swap_recording);
         recording.setVisible(t != null && !downloading);
@@ -628,6 +653,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             synchronized (p) {
                 t.title = title;
                 t.artist = artist;
+                t.edit("title");
+                t.edit("artist");
                 PlaylistStore.save(this, p);
             }
             return true;
@@ -638,9 +665,34 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.save_failed, result.message()));
                 return;
             }
-            markChanged(t.videoId);
+            markChanged(t.id);
             render();
         });
+    }
+
+    private static boolean canDownload(@Nullable Track t) {
+        if (t == null) return false;
+        if (t.media != null && t.media.hasUrl()) return true;
+        return originalUrl(t) != null;
+    }
+
+    private static boolean needsOriginal(@Nullable Track t) {
+        return t != null && t.isOverridden()
+                && (t.media == null || !t.media.hasUrl()) && originalUrl(t) != null;
+    }
+
+    @Nullable
+    private static String originalUrl(@Nullable Track t) {
+        if (t == null || t.origin == null || !t.origin.isRemote()) return null;
+        String url = t.origin.upstream == null ? null : t.origin.upstream.url;
+        return url == null || url.trim().isEmpty() ? null : url;
+    }
+
+    private static boolean restoreOriginalMedia(Track t) {
+        String url = originalUrl(t);
+        if (url == null || t.origin == null || t.origin.key == null) return false;
+        t.media = new Media(t.origin.key, url, null);
+        return true;
     }
 
     private void download() {
@@ -649,6 +701,11 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         if (p == null || t == null) return;
 
         synchronized (p) {
+            if (t.media == null || !t.media.hasUrl()) {
+                boolean wasFile = t.media != null && t.media.isFile();
+                if (!restoreOriginalMedia(t)) return;
+                if (wasFile) t.keepPreviousFile = true;
+            }
             t.state = TrackState.PENDING;
             t.error = null;
         }
@@ -778,9 +835,9 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                     getString(R.string.cover_art_swap_failed, result.message()));
             return;
         }
-        markChanged(t.videoId);
+        markChanged(t.id);
         invalidateCoverArt(p, t);
-        if (t.videoId.equals(videoId)) loadArtwork();
+        if (t.id.equals(trackId)) loadArtwork();
         Snackbars.show(binding.getRoot(), getString(R.string.cover_art_swap_done));
     }
 
@@ -814,7 +871,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 AudioTags.writeArtwork(tagged, image, mime);
 
                 String tempName = Saf.uniqueName(Saf.listChildren(ctx, folder),
-                        "art-" + t.videoId + "." + extension, null);
+                        "art-" + t.id + "." + extension, null);
                 Uri copy = Saf.copyInto(ctx, tagged, folder, tempName,
                         PlaylistStore.mimeForExtension(extension));
 
@@ -918,7 +975,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         if (p == null || t == null) return;
 
         synchronized (p) {
-            t.url = url;
+            t.media = new Media(SourceKey.normalizeUrl(url), url, null);
             t.state = TrackState.PENDING;
             t.error = null;
         }
@@ -969,7 +1026,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 AudioTags.write(tagged, tagTitle, tagArtist);
 
                 String tempName = Saf.uniqueName(Saf.listChildren(ctx, folder),
-                        "swap-" + t.videoId + "." + extension, null);
+                        "swap-" + t.id + "." + extension, null);
                 copyUri = Saf.copyInto(ctx, tagged, folder, tempName, mime);
                 copyName = Saf.nameOf(ctx, copyUri);
                 if (copyName == null) copyName = tempName;
@@ -994,6 +1051,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 String oldDownloadedAt = t.downloadedAt;
                 TrackState oldState = t.state;
                 String oldError = t.error;
+                Media oldMedia = t.media;
 
                 Saf.Copy trashed = null;
                 Uri old = oldFile == null ? null : children.get(oldFile);
@@ -1020,7 +1078,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
                 int position = p.tracks.indexOf(t);
                 String desired = Saf.uniqueName(children,
-                        t.fileNameFor(position >= 0 ? position : t.order, extension), copyUri);
+                        t.fileNameFor(position >= 0 ? position : 0, extension), copyUri);
                 String finalName = copyName;
                 if (!desired.equals(copyName)) {
                     Uri renamed = Saf.rename(ctx, copyUri, desired);
@@ -1033,6 +1091,8 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 t.file = finalName;
                 t.bytes = copyBytes;
                 t.format = null;
+                t.media = new Media(SourceKey.FILE, null, displayName);
+                t.keepPreviousFile = false;
                 if (duration > 0) t.durationSec = duration;
                 t.downloadedAt = Timestamps.now();
                 t.state = TrackState.DOWNLOADED;
@@ -1041,7 +1101,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
 
                 if (trashed == null) return null;
                 return new SwapResult(oldFile, oldBytes, oldFormat, oldDuration,
-                        oldDownloadedAt, oldState, oldError, trashed.uri);
+                        oldDownloadedAt, oldState, oldError, oldMedia, trashed.uri);
             }
         }, result -> {
             if (isFinishing() || isDestroyed()) return;
@@ -1112,7 +1172,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         final Playlist p = playlist;
         final Track t = track;
         if (p == null || t == null) return;
-        final String id = t.videoId;
+        final String id = t.id;
 
         binding.loading.setVisibility(View.VISIBLE);
         final Context ctx = getApplicationContext();
@@ -1152,6 +1212,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                 t.downloadedAt = undo.oldDownloadedAt;
                 t.state = undo.oldState;
                 t.error = undo.oldError;
+                t.media = undo.oldMedia;
                 PlaylistStore.save(ctx, p);
             }
             return true;
@@ -1179,11 +1240,12 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         @Nullable final String oldDownloadedAt;
         final TrackState oldState;
         @Nullable final String oldError;
+        final Media oldMedia;
         final Uri trashedUri;
 
         SwapResult(String oldFile, long oldBytes, @Nullable String oldFormat, int oldDuration,
                    @Nullable String oldDownloadedAt, TrackState oldState,
-                   @Nullable String oldError, Uri trashedUri) {
+                   @Nullable String oldError, Media oldMedia, Uri trashedUri) {
             this.oldFile = oldFile;
             this.oldBytes = oldBytes;
             this.oldFormat = oldFormat;
@@ -1191,6 +1253,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             this.oldDownloadedAt = oldDownloadedAt;
             this.oldState = oldState;
             this.oldError = oldError;
+            this.oldMedia = oldMedia;
             this.trashedUri = trashedUri;
         }
     }
@@ -1245,6 +1308,20 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         return last == null || last.isEmpty() ? "audio" : last;
     }
 
+    private static void addTombstone(Playlist p, Track t) {
+        if (t.origin == null || !t.origin.isRemote()
+                || t.origin.remote == null || t.origin.key == null) {
+            return;
+        }
+        for (Tombstone tb : p.removed) {
+            if (t.origin.remote.equals(tb.remote) && t.origin.key.equals(tb.key)
+                    && t.origin.occurrence == tb.occurrence) {
+                return;
+            }
+        }
+        p.removed.add(Tombstone.of(t.origin.remote, t.origin, t.title, Timestamps.now()));
+    }
+
     private void forget(Track target, int doneMessage) {
         final Playlist p = playlist;
         final Track t = target;
@@ -1257,6 +1334,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
             synchronized (p) {
                 int position = p.tracks.indexOf(t);
                 PlaylistStore.forgetAudio(ctx, p, t);
+                addTombstone(p, t);
                 p.remove(t);
                 PlaylistStore.save(ctx, p);
                 return position;
@@ -1269,7 +1347,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.forget_failed, result.message()));
                 return;
             }
-            markRemoved(t.videoId, result.value == null ? -1 : result.value);
+            markRemoved(t.id, result.value == null ? -1 : result.value);
             Toast.makeText(this, doneMessage, Toast.LENGTH_SHORT).show();
             finish();
         });
@@ -1345,6 +1423,7 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
         Async.io(() -> {
             synchronized (p) {
                 int position = p.tracks.indexOf(t);
+                addTombstone(p, t);
                 PlaylistStore.deleteAudio(ctx, p, t);
                 p.remove(t);
                 PlaylistStore.save(ctx, p);
@@ -1358,23 +1437,23 @@ public class TrackActivity extends AppCompatActivity implements DownloadManager.
                         getString(R.string.delete_failed, result.message()));
                 return;
             }
-            markRemoved(t.videoId, result.value == null ? -1 : result.value);
+            markRemoved(t.id, result.value == null ? -1 : result.value);
             Toast.makeText(this, R.string.delete_done, Toast.LENGTH_SHORT).show();
             finish();
         });
     }
 
     @Override
-    public void onTrackProgress(String folderUri, String videoId, float percent, long eta) {
-        if (this.folderUri.equals(folderUri) && this.videoId.equals(videoId)) {
+    public void onTrackProgress(String folderUri, String trackId, float percent, long eta) {
+        if (this.folderUri.equals(folderUri) && this.trackId.equals(trackId)) {
             progressPercent = percent;
             bindState();
         }
     }
 
     @Override
-    public void onTrackFinished(String folderUri, String videoId, TrackState state, String error) {
-        if (!this.folderUri.equals(folderUri) || !this.videoId.equals(videoId)) return;
+    public void onTrackFinished(String folderUri, String trackId, TrackState state, String error) {
+        if (!this.folderUri.equals(folderUri) || !this.trackId.equals(trackId)) return;
         progressPercent = -1f;
         bindState();
         updateMenu();

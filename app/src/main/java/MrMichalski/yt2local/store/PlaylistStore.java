@@ -7,8 +7,15 @@ import android.util.Log;
 import androidx.annotation.Nullable;
 
 import MrMichalski.yt2local.model.FileNames;
+import MrMichalski.yt2local.model.Media;
+import MrMichalski.yt2local.model.Origin;
 import MrMichalski.yt2local.model.Playlist;
+import MrMichalski.yt2local.model.Remote;
 import MrMichalski.yt2local.model.Track;
+import MrMichalski.yt2local.model.TrackIds;
+import MrMichalski.yt2local.model.TrackNaming;
+import MrMichalski.yt2local.model.TrackState;
+import MrMichalski.yt2local.model.UpstreamEntry;
 
 import org.json.JSONException;
 
@@ -23,12 +30,13 @@ public final class PlaylistStore {
 
     private static final String TAG = "PlaylistStore";
 
-    public static final String SOURCES_SUFFIX = ".sources.json";
+    public static final String PLAYLIST_SUFFIX = ".yt2local.json";
     public static final String M3U_SUFFIX = ".m3u8";
 
     private static final String MIME_JSON = "application/json";
     private static final String MIME_M3U = "audio/x-mpegurl";
     public static final String FORGOTTEN_FOLDER = "forgotten";
+    public static final String TRASH_FOLDER = "trash";
 
     private PlaylistStore() {
     }
@@ -36,8 +44,8 @@ public final class PlaylistStore {
     @Nullable
     public static String slugOf(Map<String, Uri> children) {
         for (String name : children.keySet()) {
-            if (name.endsWith(SOURCES_SUFFIX)) {
-                return name.substring(0, name.length() - SOURCES_SUFFIX.length());
+            if (name.endsWith(PLAYLIST_SUFFIX)) {
+                return name.substring(0, name.length() - PLAYLIST_SUFFIX.length());
             }
         }
         return null;
@@ -47,23 +55,28 @@ public final class PlaylistStore {
         Map<String, Uri> children = Saf.listChildren(ctx, folderDocUri);
         String slug = slugOf(children);
         if (slug == null) {
-            throw new IOException("no " + SOURCES_SUFFIX + " in this folder");
+            throw new IOException("no " + PLAYLIST_SUFFIX + " in this folder");
         }
 
-        Uri sourcesUri = children.get(slug + SOURCES_SUFFIX);
-        Playlist playlist = SourcesCodec.read(
-                Saf.readText(ctx, sourcesUri), folderDocUri.toString(), slug);
+        Uri playlistUri = children.get(slug + PLAYLIST_SUFFIX);
+        Playlist playlist = PlaylistCodec.read(
+                Saf.readText(ctx, playlistUri), folderDocUri.toString(), slug);
 
         Uri m3uUri = children.get(slug + M3U_SUFFIX);
-        List<M3uCodec.Entry> entries = m3uUri == null
-                ? java.util.Collections.emptyList()
-                : M3uCodec.parse(Saf.readText(ctx, m3uUri));
+        String m3uText = m3uUri == null ? null : Saf.readText(ctx, m3uUri);
 
         Set<String> audioPresent = new HashSet<>(children.keySet());
-        audioPresent.remove(slug + SOURCES_SUFFIX);
+        audioPresent.remove(slug + PLAYLIST_SUFFIX);
         audioPresent.remove(slug + M3U_SUFFIX);
 
-        if (PlaylistReconciler.reconcile(playlist, entries, audioPresent)) {
+        boolean presenceChanged = PlaylistReconciler.syncPresence(playlist, audioPresent);
+        if (m3uText != null && PlaylistReconciler.m3uChanged(playlist, m3uText)) {
+            playlist.externalM3uChange = true;
+            playlist.externalM3uPaths.clear();
+            for (M3uCodec.Entry e : M3uCodec.parse(m3uText)) {
+                playlist.externalM3uPaths.add(e.path);
+            }
+        } else if (presenceChanged) {
             Log.i(TAG, "reconciled " + slug + " against folder contents");
             save(ctx, playlist);
         }
@@ -73,32 +86,65 @@ public final class PlaylistStore {
     public static void save(Context ctx, Playlist playlist) throws IOException, JSONException {
         Uri folder = Uri.parse(playlist.folderUri);
 
-        Uri sourcesUri = Saf.ensureFile(ctx, folder, playlist.sourcesFileName(), MIME_JSON);
-        if (sourcesUri == null) throw new IOException("cannot create " + playlist.sourcesFileName());
-        Saf.writeText(ctx, sourcesUri, SourcesCodec.write(playlist));
+        String m3u = M3uCodec.write(playlist);
+        playlist.m3uHash = Hash.sha256Hex(m3u);
 
         Uri m3uUri = Saf.ensureFile(ctx, folder, playlist.m3uFileName(), MIME_M3U);
         if (m3uUri == null) throw new IOException("cannot create " + playlist.m3uFileName());
-        Saf.writeText(ctx, m3uUri, M3uCodec.write(playlist));
+        Saf.writeText(ctx, m3uUri, m3u);
+
+        Uri playlistUri = Saf.ensureFile(ctx, folder, playlist.playlistFileName(), MIME_JSON);
+        if (playlistUri == null) throw new IOException("cannot create " + playlist.playlistFileName());
+        Saf.writeText(ctx, playlistUri, PlaylistCodec.write(playlist));
+
+        playlist.externalM3uChange = false;
+        playlist.externalM3uPaths.clear();
     }
 
     public static Playlist create(Context ctx, Uri parentDocUri, String title,
-                                  @Nullable String sourceId, @Nullable String sourceUrl,
-                                  List<Track> tracks) throws IOException, JSONException {
+                                  String provider, @Nullable String remoteId,
+                                  @Nullable String remoteUrl,
+                                  List<UpstreamEntry> entries) throws IOException, JSONException {
         String slug = FileNames.sanitize(title);
         Uri folder = Saf.ensureFolder(ctx, parentDocUri, slug);
         if (folder == null) throw new IOException("cannot create folder " + slug);
+
+        String now = Timestamps.now();
 
         Playlist p = new Playlist();
         p.title = title;
         p.slug = slug;
         p.folderUri = folder.toString();
-        p.sourceId = sourceId;
-        p.sourceUrl = sourceUrl;
-        p.importedAt = Timestamps.now();
-        p.lastSyncedAt = p.importedAt;
-        p.tracks.addAll(tracks);
-        p.renumber();
+        p.createdAt = now;
+
+        Remote remote = new Remote();
+        remote.provider = provider == null ? "unknown" : provider;
+        remote.id = remoteId;
+        remote.url = remoteUrl;
+        remote.title = title;
+        remote.addedAt = now;
+        remote.lastSyncedAt = now;
+        remote.onRemoved = Remote.ON_REMOVED_KEEP;
+        p.remotes.put("r1", remote);
+
+        Set<String> taken = new HashSet<>();
+        for (UpstreamEntry e : entries) {
+            if (!e.available) continue;
+            Track t = new Track();
+            t.id = TrackIds.newId(taken);
+            taken.add(t.id);
+
+            TrackNaming.Named named = TrackNaming.from(e.title, e.channel, e.artist);
+            t.title = named.title;
+            t.artist = named.artist;
+            t.durationSec = e.durationSec;
+            t.origin = Origin.remote("r1", e.key, e.occurrence,
+                    e.available ? Origin.STATUS_PRESENT : Origin.STATUS_UNAVAILABLE,
+                    now, e.snapshot());
+            t.media = new Media(e.key, e.url, null);
+            t.state = TrackState.PENDING;
+            p.tracks.add(t);
+        }
 
         save(ctx, p);
         return p;
@@ -123,19 +169,29 @@ public final class PlaylistStore {
     }
 
     public static void forgetAudio(Context ctx, Playlist playlist, Track track) throws IOException {
-        if (track.file == null) return;
+        moveToFolder(ctx, playlist, track.file, FORGOTTEN_FOLDER);
+    }
+
+    public static void trashAudio(Context ctx, Playlist playlist, String fileName)
+            throws IOException {
+        moveToFolder(ctx, playlist, fileName, TRASH_FOLDER);
+    }
+
+    private static void moveToFolder(Context ctx, Playlist playlist, @Nullable String fileName,
+                                     String folderName) throws IOException {
+        if (fileName == null) return;
         Uri folder = Uri.parse(playlist.folderUri);
-        Uri doc = Saf.findChild(ctx, folder, track.file);
+        Uri doc = Saf.findChild(ctx, folder, fileName);
         if (doc == null) return;
 
-        Uri forgotten = Saf.ensureFolder(ctx, folder, FORGOTTEN_FOLDER);
-        if (forgotten == null) throw new IOException("could not create " + FORGOTTEN_FOLDER + "/");
-        String name = Saf.uniqueName(Saf.listChildren(ctx, forgotten), track.file, null);
-        Saf.Copy moved = Saf.copyNew(ctx, doc, forgotten, name,
-                mimeForExtension(FileNames.extensionOf(track.file, "bin")));
+        Uri targetFolder = Saf.ensureFolder(ctx, folder, folderName);
+        if (targetFolder == null) throw new IOException("could not create " + folderName + "/");
+        String name = Saf.uniqueName(Saf.listChildren(ctx, targetFolder), fileName, null);
+        Saf.Copy moved = Saf.copyNew(ctx, doc, targetFolder, name,
+                mimeForExtension(FileNames.extensionOf(fileName, "bin")));
         if (!Saf.delete(ctx, doc)) {
             Saf.delete(ctx, moved.uri);
-            throw new IOException("could not move " + track.file + " to " + FORGOTTEN_FOLDER + "/");
+            throw new IOException("could not move " + fileName + " to " + folderName + "/");
         }
     }
 
