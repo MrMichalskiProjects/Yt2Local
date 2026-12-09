@@ -17,6 +17,10 @@ public class Media {
         this.originalName = originalName;
     }
 
+    public Media copy() {
+        return new Media(key, url, originalName);
+    }
+
     public boolean isFile() {
         return SourceKey.isFile(key);
     }

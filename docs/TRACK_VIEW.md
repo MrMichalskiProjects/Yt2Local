@@ -1,7 +1,10 @@
 # Per-track view
 
-`TrackActivity` is the single-track screen. It opens when a row is tapped in `PlaylistActivity`
-and replaces the old options dialog.
+`ui/track/TrackActivity` is the single-track screen. It opens when a row is tapped in
+`PlaylistActivity` and replaces the old options dialog.
+
+Screen state lives in `TrackViewModel`, so a rotation keeps the current track, a running action,
+and a pending swap undo dialog. The file work is done by the classes in `usecase/`.
 
 ## Layout
 
@@ -47,9 +50,9 @@ Actions are in the toolbar overflow menu, not in the body:
 
 ## Shared playlist
 
-`PlaylistSessions.loadOrAttach` is used by both activities. It returns the `Playlist` instance
-already attached to `DownloadManager`, or loads it through `PlaylistStore` and attaches it. This
-keeps one object per folder, so downloads and the UI see the same live state.
+`TrackViewModel` loads the playlist through `PlaylistSessions.loadOrAttach`. It returns the
+`Playlist` instance already attached to `DownloadManager`, or loads it through `PlaylistStore` and
+attaches it. This keeps one object per folder, so downloads and the UI see the same live state.
 
 Mutations still use `synchronized (playlist)`, matching the rest of the app.
 
@@ -149,10 +152,11 @@ The `Remove...` menu item has two flows.
 For a downloaded track it opens a dialog with `Forget`, `Delete` and `Cancel`.
 
 - **Forget** opens a second confirmation dialog showing the full path of the playlist's
-  `forgotten/` folder, then moves the audio there through `PlaylistStore.forgetAudio`, removes the
-  track and saves. A remote track also gets a tombstone so a later sync does not add it back.
-- **Delete** opens a second confirmation dialog, then deletes the audio through
-  `PlaylistStore.deleteAudio`, removes the track and saves. A remote track also gets a tombstone.
+  `forgotten/` folder, then moves the audio there through `ForgetAudio`, removes the track and
+  saves. A remote track also gets a tombstone so a later sync does not add it back.
+- **Delete** opens a second confirmation dialog, then deletes the audio through `DeleteAudio`,
+  removes the track and saves. A remote track also gets a tombstone. If the file cannot be
+  deleted, the track stays and an error is shown.
 
 For a track that is not downloaded it skips the choice and asks for a single `Remove` confirmation.
 

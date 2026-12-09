@@ -10,6 +10,8 @@ import org.jaudiotagger.tag.Tag;
 import java.io.File;
 import java.util.Locale;
 
+import MrMichalski.yt2local.model.FileNames;
+
 public final class AudioTags {
 
     private AudioTags() {
@@ -20,6 +22,10 @@ public final class AudioTags {
             case "mp3", "m4a", "mp4", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff" -> true;
             default -> false;
         };
+    }
+
+    public static boolean supportsFile(@Nullable String fileName) {
+        return fileName != null && supports(FileNames.extensionOf(fileName, ""));
     }
 
     public static void write(File file, @Nullable String title, @Nullable String artist)

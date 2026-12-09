@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 
 import MrMichalski.yt2local.model.FileNames;
 import MrMichalski.yt2local.model.Media;
+import MrMichalski.yt2local.model.MediaTypes;
 import MrMichalski.yt2local.model.Origin;
 import MrMichalski.yt2local.model.Playlist;
 import MrMichalski.yt2local.model.Remote;
@@ -35,8 +36,6 @@ public final class PlaylistStore {
 
     private static final String MIME_JSON = "application/json";
     private static final String MIME_M3U = "audio/x-mpegurl";
-    public static final String FORGOTTEN_FOLDER = "forgotten";
-    public static final String TRASH_FOLDER = "trash";
 
     private PlaylistStore() {
     }
@@ -153,8 +152,8 @@ public final class PlaylistStore {
     public static Uri importAudio(Context ctx, Playlist playlist, File cached, String displayName)
             throws IOException {
         Uri folder = Uri.parse(playlist.folderUri);
-        return Saf.copyInto(ctx, cached, folder, displayName, mimeForExtension(
-                FileNames.extensionOf(displayName, "bin")));
+        return Saf.copyInto(ctx, cached, folder, displayName,
+                MediaTypes.audio(FileNames.extensionOf(displayName, "bin")));
     }
 
     public static boolean deleteAudio(Context ctx, Playlist playlist, Track track) {
@@ -165,59 +164,17 @@ public final class PlaylistStore {
     }
 
     public static String forgottenPath(Playlist playlist) {
-        return Saf.describeDocument(Uri.parse(playlist.folderUri)) + "/" + FORGOTTEN_FOLDER;
-    }
-
-    public static void forgetAudio(Context ctx, Playlist playlist, Track track) throws IOException {
-        moveToFolder(ctx, playlist, track.file, FORGOTTEN_FOLDER);
+        return Saf.describeDocument(Uri.parse(playlist.folderUri))
+                + "/" + Playlist.FORGOTTEN_FOLDER;
     }
 
     public static void trashAudio(Context ctx, Playlist playlist, String fileName)
             throws IOException {
-        moveToFolder(ctx, playlist, fileName, TRASH_FOLDER);
-    }
-
-    private static void moveToFolder(Context ctx, Playlist playlist, @Nullable String fileName,
-                                     String folderName) throws IOException {
-        if (fileName == null) return;
-        Uri folder = Uri.parse(playlist.folderUri);
-        Uri doc = Saf.findChild(ctx, folder, fileName);
-        if (doc == null) return;
-
-        Uri targetFolder = Saf.ensureFolder(ctx, folder, folderName);
-        if (targetFolder == null) throw new IOException("could not create " + folderName + "/");
-        String name = Saf.uniqueName(Saf.listChildren(ctx, targetFolder), fileName, null);
-        Saf.Copy moved = Saf.copyNew(ctx, doc, targetFolder, name,
-                mimeForExtension(FileNames.extensionOf(fileName, "bin")));
-        if (!Saf.delete(ctx, doc)) {
-            Saf.delete(ctx, moved.uri);
-            throw new IOException("could not move " + fileName + " to " + folderName + "/");
-        }
+        new SafAudioFolder(ctx, playlist.folderUri)
+                .moveToSubfolder(fileName, Playlist.TRASH_FOLDER);
     }
 
     public static boolean deleteFolder(Context ctx, Playlist playlist) {
         return Saf.delete(ctx, Uri.parse(playlist.folderUri));
-    }
-
-    public static String mimeForExtension(String ext) {
-        switch (ext) {
-            case "m4a":
-            case "mp4":
-                return "audio/mp4";
-            case "opus":
-                return "audio/opus";
-            case "webm":
-                return "audio/webm";
-            case "ogg":
-                return "audio/ogg";
-            case "mp3":
-                return "audio/mpeg";
-            case "flac":
-                return "audio/flac";
-            case "wav":
-                return "audio/wav";
-            default:
-                return "application/octet-stream";
-        }
     }
 }
