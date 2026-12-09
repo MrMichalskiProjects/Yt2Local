@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import MrMichalski.yt2local.store.Saf;
 
-final class CoverArtCache {
+public final class CoverArtCache {
 
     private static final int MIN_THUMBNAILS_KB = 4 * 1024;
 
@@ -78,13 +78,14 @@ final class CoverArtCache {
         });
     }
 
-    static String key(String folderUri, String file, @Nullable String version, int boxWidth) {
+    public static String key(String folderUri, String file, @Nullable String version,
+                             int boxWidth) {
         int edit = VERSIONS.getOrDefault(fileKey(folderUri, file), 0);
         return folderUri + "|" + file + "|" + (version == null ? "" : version)
                 + "|" + edit + "|" + boxWidth;
     }
 
-    static void invalidateFile(String folderUri, String file) {
+    public static void invalidateFile(String folderUri, String file) {
         VERSIONS.merge(fileKey(folderUri, file), 1, Integer::sum);
     }
 
@@ -93,11 +94,11 @@ final class CoverArtCache {
     }
 
     @Nullable
-    static Bitmap get(String key) {
+    public static Bitmap get(String key) {
         return CACHE.get(key);
     }
 
-    static void put(String key, Bitmap bitmap) {
+    public static void put(String key, Bitmap bitmap) {
         CACHE.put(key, bitmap);
     }
 
@@ -121,11 +122,11 @@ final class CoverArtCache {
         return children;
     }
 
-    static boolean beginLoad(String key) {
+    public static boolean beginLoad(String key) {
         return LOADING.add(key);
     }
 
-    static void endLoad(String key) {
+    public static void endLoad(String key) {
         LOADING.remove(key);
     }
 

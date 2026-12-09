@@ -4,12 +4,12 @@ import android.view.View;
 
 import com.google.android.material.snackbar.Snackbar;
 
-final class Snackbars {
+public final class Snackbars {
 
     private Snackbars() {
     }
 
-    static void show(View root, String message) {
+    public static void show(View root, String message) {
         Snackbar bar = Snackbar.make(root, message, Snackbar.LENGTH_LONG);
         View text = bar.getView().findViewById(
                 com.google.android.material.R.id.snackbar_text);

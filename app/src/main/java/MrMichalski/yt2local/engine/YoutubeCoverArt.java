@@ -8,9 +8,8 @@ import androidx.annotation.Nullable;
 import MrMichalski.yt2local.model.Media;
 import MrMichalski.yt2local.model.SourceKey;
 import MrMichalski.yt2local.model.UpstreamSnapshot;
+import MrMichalski.yt2local.util.Streams;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -87,7 +86,7 @@ public final class YoutubeCoverArt {
 
             byte[] bytes;
             try (InputStream in = connection.getInputStream()) {
-                bytes = readAll(in);
+                bytes = Streams.readAll(in, MAX_BYTES);
             }
             if (bytes.length == 0 || !isDecodable(bytes)) return null;
             return new Image(bytes, mime);
@@ -97,19 +96,6 @@ public final class YoutubeCoverArt {
         } finally {
             if (connection != null) connection.disconnect();
         }
-    }
-
-    private static byte[] readAll(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] chunk = new byte[64 * 1024];
-        int total = 0;
-        int n;
-        while ((n = in.read(chunk)) > 0) {
-            total += n;
-            if (total > MAX_BYTES) throw new IOException("image is too large");
-            out.write(chunk, 0, n);
-        }
-        return out.toByteArray();
     }
 
     private static boolean isDecodable(byte[] bytes) {

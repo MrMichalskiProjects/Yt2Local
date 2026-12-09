@@ -67,6 +67,82 @@ public class Track {
                 && !origin.key.equals(media.key);
     }
 
+    public boolean hasMediaUrl() {
+        return media != null && media.hasUrl();
+    }
+
+    @Nullable
+    public String originalUrl() {
+        if (origin == null || !origin.isRemote()) return null;
+        String url = origin.upstream == null ? null : origin.upstream.url;
+        return url == null || url.trim().isEmpty() ? null : url;
+    }
+
+    public boolean canDownload() {
+        return hasMediaUrl() || originalUrl() != null;
+    }
+
+    public boolean needsOriginal() {
+        return isOverridden() && !hasMediaUrl() && originalUrl() != null;
+    }
+
+    public void markPending() {
+        state = TrackState.PENDING;
+        error = null;
+    }
+
+    public boolean prepareDownload() {
+        if (!hasMediaUrl()) {
+            String url = originalUrl();
+            if (url == null || origin.key == null) return false;
+            if (media != null && media.isFile()) keepPreviousFile = true;
+            media = new Media(origin.key, url, null);
+        }
+        markPending();
+        return true;
+    }
+
+    public void useUrl(String url) {
+        media = new Media(SourceKey.normalizeUrl(url), url, null);
+        markPending();
+    }
+
+    public void useLocalFile(String file, long bytes, int durationSec,
+                             @Nullable String originalName, String now) {
+        this.file = file;
+        this.bytes = bytes;
+        this.format = null;
+        this.media = new Media(SourceKey.FILE, null, originalName);
+        this.keepPreviousFile = false;
+        if (durationSec > 0) this.durationSec = durationSec;
+        this.downloadedAt = now;
+        this.state = TrackState.DOWNLOADED;
+        this.error = null;
+    }
+
+    public void rename(String title, @Nullable String artist) {
+        this.title = title;
+        this.artist = artist;
+        edit("title");
+        edit("artist");
+    }
+
+    public TrackFileState fileState() {
+        return new TrackFileState(file, bytes, format, durationSec, downloadedAt, state, error,
+                media);
+    }
+
+    public void restore(TrackFileState saved) {
+        file = saved.file;
+        bytes = saved.bytes;
+        format = saved.format;
+        durationSec = saved.durationSec;
+        downloadedAt = saved.downloadedAt;
+        state = saved.state;
+        error = saved.error;
+        media = saved.media == null ? null : saved.media.copy();
+    }
+
     @NonNull
     @Override
     public String toString() {

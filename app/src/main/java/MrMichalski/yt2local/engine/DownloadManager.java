@@ -42,7 +42,10 @@ public final class DownloadManager {
 
     private final Context appContext;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<TrackListener> trackListeners =
+            new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<QueueListener> queueListeners =
+            new CopyOnWriteArrayList<>();
 
     private final ThreadPoolExecutor workers;
     private final ScheduledExecutorService writer =
@@ -58,12 +61,16 @@ public final class DownloadManager {
     private final AtomicInteger active = new AtomicInteger();
     private final AtomicLong generation = new AtomicLong();
 
-    public interface Listener {
-        void onTrackProgress(String folderUri, String videoId, float percent, long etaSeconds);
+    public interface TrackListener {
+        default void onTrackProgress(String folderUri, String trackId, float percent,
+                                     long etaSeconds) {
+        }
 
-        void onTrackFinished(String folderUri, String videoId, TrackState state,
+        void onTrackFinished(String folderUri, String trackId, TrackState state,
                              @Nullable String error);
+    }
 
+    public interface QueueListener {
         void onQueueChanged(int remaining, int active);
     }
 
@@ -104,12 +111,20 @@ public final class DownloadManager {
         return local;
     }
 
-    public void addListener(Listener l) {
-        listeners.add(l);
+    public void addTrackListener(TrackListener l) {
+        trackListeners.add(l);
     }
 
-    public void removeListener(Listener l) {
-        listeners.remove(l);
+    public void removeTrackListener(TrackListener l) {
+        trackListeners.remove(l);
+    }
+
+    public void addQueueListener(QueueListener l) {
+        queueListeners.add(l);
+    }
+
+    public void removeQueueListener(QueueListener l) {
+        queueListeners.remove(l);
     }
 
     public void setParallelism(int n) {
@@ -400,18 +415,18 @@ public final class DownloadManager {
         writer.execute(this::flushDirty);
     }
 
-    private void notifyProgress(String folderUri, String videoId, float percent, long eta) {
+    private void notifyProgress(String folderUri, String trackId, float percent, long eta) {
         main.post(() -> {
-            for (Listener l : listeners) {
-                l.onTrackProgress(folderUri, videoId, percent, eta);
+            for (TrackListener l : trackListeners) {
+                l.onTrackProgress(folderUri, trackId, percent, eta);
             }
         });
     }
 
-    private void notifyFinished(String folderUri, String videoId, TrackState state, String error) {
+    private void notifyFinished(String folderUri, String trackId, TrackState state, String error) {
         main.post(() -> {
-            for (Listener l : listeners) {
-                l.onTrackFinished(folderUri, videoId, state, error);
+            for (TrackListener l : trackListeners) {
+                l.onTrackFinished(folderUri, trackId, state, error);
             }
         });
     }
@@ -420,7 +435,7 @@ public final class DownloadManager {
         int r = queued.get();
         int a = active.get();
         main.post(() -> {
-            for (Listener l : listeners) {
+            for (QueueListener l : queueListeners) {
                 l.onQueueChanged(r, a);
             }
         });

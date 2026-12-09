@@ -48,7 +48,7 @@
             android:parentActivityName=".ui.MainActivity" />
 
         <activity
-            android:name=".ui.TrackActivity"
+            android:name=".ui.track.TrackActivity"
             android:exported="false"
             android:parentActivityName=".ui.PlaylistActivity" />
 

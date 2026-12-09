@@ -10,6 +10,9 @@ import java.util.Map;
 
 public class Playlist {
 
+    public static final String FORGOTTEN_FOLDER = "forgotten";
+    public static final String TRASH_FOLDER = "trash";
+
     public String title;
 
     public String createdAt;
@@ -70,6 +73,26 @@ public class Playlist {
 
     public void remove(Track track) {
         tracks.remove(track);
+    }
+
+    @Nullable
+    public Track neighbor(@Nullable Track track, int delta) {
+        int index = tracks.indexOf(track);
+        if (index < 0) return null;
+        int target = index + delta;
+        return target < 0 || target >= tracks.size() ? null : tracks.get(target);
+    }
+
+    public void addTombstoneFor(Track track, String now) {
+        Origin o = track.origin;
+        if (o == null || !o.isRemote() || o.remote == null || o.key == null) return;
+        for (Tombstone tb : removed) {
+            if (o.remote.equals(tb.remote) && o.key.equals(tb.key)
+                    && o.occurrence == tb.occurrence) {
+                return;
+            }
+        }
+        removed.add(Tombstone.of(o.remote, o, track.title, now));
     }
 
     public int countDownloaded() {

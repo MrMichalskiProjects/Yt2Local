@@ -24,7 +24,8 @@ import MrMichalski.yt2local.store.PlaylistStore;
 import MrMichalski.yt2local.util.Async;
 
 public class MainActivity extends AppCompatActivity
-        implements PlaylistAdapter.OnClick, DownloadManager.Listener {
+        implements PlaylistAdapter.OnClick, DownloadManager.TrackListener,
+        DownloadManager.QueueListener {
 
     private ActivityMainBinding binding;
     private PlaylistAdapter adapter;
@@ -56,7 +57,8 @@ public class MainActivity extends AppCompatActivity
             return false;
         });
 
-        DownloadManager.get(this).addListener(this);
+        DownloadManager.get(this).addTrackListener(this);
+        DownloadManager.get(this).addQueueListener(this);
         askForNotificationPermission();
     }
 
@@ -82,7 +84,8 @@ public class MainActivity extends AppCompatActivity
 
     @Override
     protected void onDestroy() {
-        DownloadManager.get(this).removeListener(this);
+        DownloadManager.get(this).removeTrackListener(this);
+        DownloadManager.get(this).removeQueueListener(this);
         super.onDestroy();
     }
 
@@ -122,11 +125,7 @@ public class MainActivity extends AppCompatActivity
     }
 
     @Override
-    public void onTrackProgress(String folderUri, String videoId, float percent, long eta) {
-    }
-
-    @Override
-    public void onTrackFinished(String folderUri, String videoId, TrackState state, String error) {
+    public void onTrackFinished(String folderUri, String trackId, TrackState state, String error) {
         if (registry == null) return;
         Playlist p = DownloadManager.get(this).attached(folderUri);
         LibraryRegistry.Entry e = registry.find(folderUri);

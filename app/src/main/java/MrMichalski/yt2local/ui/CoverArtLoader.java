@@ -22,7 +22,7 @@ import java.util.concurrent.Executors;
 import MrMichalski.yt2local.R;
 import MrMichalski.yt2local.util.Async;
 
-final class CoverArtLoader {
+public final class CoverArtLoader {
 
     private static final ExecutorService THUMBNAILS = Executors.newFixedThreadPool(
             Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)), r -> {
@@ -40,7 +40,8 @@ final class CoverArtLoader {
     }
 
     @Nullable
-    static Bitmap decode(Context ctx, String folder, String file, int maxWidth, int maxHeight) {
+    public static Bitmap decode(Context ctx, String folder, String file, int maxWidth,
+                                int maxHeight) {
         return read(ctx, folder, file, maxWidth, maxHeight, false).bitmap;
     }
 
@@ -201,7 +202,7 @@ final class CoverArtLoader {
         return size;
     }
 
-    static Size fitSize(int width, int height, int maxWidth, int maxHeight) {
+    public static Size fitSize(int width, int height, int maxWidth, int maxHeight) {
         float scale = Math.min((float) maxWidth / width, (float) maxHeight / height);
         return new Size(
                 Math.max(1, Math.round(width * scale)),

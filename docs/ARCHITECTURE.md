@@ -24,14 +24,20 @@ decisions: **the files on disk are the store**, and **no format conversion ever 
 the format round trip, the reconciler, the naming heuristics - are covered by ordinary JVM unit
 tests rather than instrumentation tests.
 
+`usecase/` sits between `ui/` and the layers below it. Its classes see only small interfaces
+(`AudioFolder`, `PlaylistWriter`, `TagWriter`, `DownloadQueue`, `MediaProbe`, `PickedFile`,
+`ImageSource`), which `store/`, `engine/` and `ui/track/` implement. The per-track file work is
+tested on the JVM against fakes.
+
 ## Packages
 
 ### `model/` - plain data, no Android
 
 | Class | Role |
 |---|---|
-| `Track` | One playlist entry. Identity is `id`, never `videoId` or the file name. Holds `title`, `artist`, `durationSec`, `edited`, `origin`, `media` and flat file state. |
-| `Playlist` | Title, remotes, tombstones, ordered tracks, and the SAF folder URI as a string. Owns `move`, `remove`, `findById`. |
+| `Track` | One playlist entry. Identity is `id`, never `videoId` or the file name. Holds `title`, `artist`, `durationSec`, `edited`, `origin`, `media` and flat file state. Owns its state changes: pending, redownload of the original, URL or local file swap, rename, `fileState` and `restore`. |
+| `TrackFileState` | Snapshot of a track's file fields and `media`, used to undo a recording swap. |
+| `Playlist` | Title, remotes, tombstones, ordered tracks, and the SAF folder URI as a string. Owns `move`, `remove`, `findById`, `neighbor`, `addTombstoneFor`, and the `trash` and `forgotten` folder names. |
 | `Origin` | Why a track is in the playlist: `remote` (ref, key, occurrence, status, last-seen snapshot) or `manual`. |
 | `Media` | Where the current audio comes from: source key, download URL, original file name. |
 | `UpstreamSnapshot` | Last-seen upstream title, channel, duration, URL and thumbnail. |
@@ -41,6 +47,7 @@ tests rather than instrumentation tests.
 | `SourceKey`, `TrackIds` | Stable provider:id keys, URL fallback, random local ids. |
 | `TrackState` | `pending`, `downloading`, `downloaded`, `failed`, `missing`. |
 | `FileNames`, `TrackNaming` | Sanitising, extension parsing, artist/title guessing. |
+| `MediaTypes` | Audio MIME type by extension and image MIME type by file name. |
 
 ### `store/` - the files are the database
 
@@ -51,6 +58,9 @@ tests rather than instrumentation tests.
 | `PlaylistReconciler` | Presence reconciliation, external m3u8 order adoption, untracked file list. |
 | `PlaylistStore` | Loads and saves a playlist folder; creates folders; imports downloaded audio; keeps `m3uHash`. |
 | `Saf` | Storage Access Framework helpers. Every write in the app goes through here. |
+| `SafAudioFolder` | `AudioFolder` over one playlist folder: copy out, import, rename, move to and copy from `trash/` or `forgotten/`, delete. A failed delete throws. |
+| `StorePlaylistWriter` | `PlaylistWriter` over `PlaylistStore.save`. |
+| `PickedDocument` | `PickedFile` over a document picked with `ACTION_OPEN_DOCUMENT`: display name, MIME type, extension, stream. |
 | `Hash` | SHA-256 hex for the m3u8 change check. |
 | `LibraryRegistry` | `filesDir/library.json`: where playlists live, plus cached counts. |
 | `Timestamps` | ISO-8601 UTC. Uses `SimpleDateFormat` because minSdk 24 predates `java.time`. |
@@ -63,11 +73,30 @@ tests rather than instrumentation tests.
 | `PlaylistResolver` | Playlist URL to `UpstreamEntry` list, via `--flat-playlist --dump-single-json`. Provider comes from the extractor key. Keeps unavailable entries flagged. |
 | `TrackNaming` | Moved to `model/`; guesses artist and title from the video title and channel. |
 | `AudioTags` | Clears standard tags and writes title, artist and artwork with the Kaned1as jaudiotagger fork. |
+| `AudioTagWriter` | `TagWriter` over `AudioTags`; tagger failures become `IOException`. |
+| `RetrieverMediaProbe` | `MediaProbe` that reads the duration of a local file with `MediaMetadataRetriever`. |
+| `UrlImageSource` | `ImageSource` that downloads a cover image over HTTP. |
 | `AndroidArtwork` | Jaudiotagger artwork implementation using `BitmapFactory` instead of `javax.imageio`. |
 | `OggRemuxer` | Remuxes Opus from WebM to Ogg with `MediaExtractor` and `MediaMuxer` on API 29+. |
 | `YoutubeCoverArt` | Fetches YouTube covers by key, or the upstream snapshot thumbnail for other providers. |
-| `DownloadManager` | The work queue: parallel workers keyed by track `id`, per-track cancel, debounced writes, progress fan-out. |
+| `DownloadManager` | The work queue: parallel workers keyed by track `id`, per-track cancel, debounced writes, progress fan-out to `TrackListener` and `QueueListener`. |
 | `Settings` | Parallelism and request delay, in SharedPreferences. |
+
+### `usecase/` - per-track operations, no Android
+
+| Class | Role |
+|---|---|
+| `EditTrack` | Renames a track, `Untitled` for an empty name, and saves. |
+| `DownloadTrack` | Marks a track pending, restoring the original media for a file-swapped remote track, and enqueues it; cancels. |
+| `SwapRecording` | From URL: points `media` at the URL and enqueues. From file: tags a cache copy, imports it, moves the old file to `trash/`, renames, returns a `SwapUndo`. |
+| `RevertSwap` | Restores the old file from `trash/` and the saved `TrackFileState`; discards the trashed copy. |
+| `SwapCoverArt` | Writes artwork into a cache copy of the audio and replaces the file under the same name. |
+| `RemoveTrack` | Disposes of the audio through an `AudioDisposal` (`ForgetAudio` or `DeleteAudio`), adds a tombstone, removes the track and saves. |
+| `Image`, `PickedImageSource` | A loaded cover image with its MIME type, and the `ImageSource` for a picked file. |
+| `TrackException` | `NOT_DOWNLOADED` or `UNSUPPORTED_FORMAT`, mapped to string resources by the UI. |
+
+Use cases take the playlist lock only to read or write track fields and to save. SAF copies,
+tagging and downloads of cover images run outside it.
 
 ### `ui/` - Material 3 views
 
@@ -78,13 +107,27 @@ tests rather than instrumentation tests.
 | `PlaylistActivity` | Track list and drag reorder; opens the per-track view. |
 | `FastScroller` | Sliding thumb overlay for fast scrolling the playlist, with a row-number bubble. |
 | `FastScrollMath` | Thumb position, drag-to-row and bubble label math for FastScroller. |
-| `TrackActivity` | One track: artwork, metadata, download, swap, forget, delete. |
 | `PlaylistSessions` | Returns the attached playlist, or loads and attaches one. |
 | `CoverArtLoader` | Decodes embedded artwork for the song screen and the list thumbnails. |
 | `CoverArtCache` | In-memory LRU caches for decoded covers and thumbnails, the per-folder document listings, and files known to have none. |
 | `SettingsActivity` | The two sliders and the yt-dlp updater. |
 | `DownloadService` | Foreground service that keeps the queue alive. |
 | `TrackAdapter`, `PlaylistAdapter`, `ReorderCallback` | List plumbing. `TrackAdapter` binds the per-row cover thumbnail. |
+
+### `ui/track/` - the per-track screen
+
+| Class | Role |
+|---|---|
+| `TrackActivity` | Wires the pieces below together and observes `TrackViewModel`. |
+| `TrackViewModel` | Current track, progress, busy state, pending swap undo, messages and the result for `PlaylistActivity`. Runs the use cases and survives rotation. |
+| `TrackDependencies` | Builds the use cases with their Android implementations for one playlist. |
+| `TrackMenu`, `TrackAction`, `TrackActions` | One class per menu action with its visibility and title rule. |
+| `TrackDialogs` | Source chooser, URL input, edit, remove flow and the swap undo dialog. |
+| `CoverArtPresenter` | Cover loading, caching, neighbour prefetch and card sizing. |
+| `SwipeNavigator` | Horizontal fling detection and the slide animation. |
+| `TrackStatusBinder` | Status text, colour and progress bar per `TrackState`. |
+| `TrackResult` | `ActivityResultContract` between `PlaylistActivity` and `TrackActivity`. |
+| `ServiceDownloadQueue` | `DownloadQueue` over `DownloadManager` and `DownloadService`. |
 
 Each `PlaylistActivity` row shows a 48dp `centerCrop` thumbnail of the embedded artwork, or the
 placeholder. Thumbnails are decoded on 2 to 4 background-priority threads (half the cores),
@@ -207,7 +250,7 @@ universal APK carries four copies.
 
 ## Testing
 
-79 JVM unit tests, no instrumentation tests yet.
+113 JVM unit tests, no instrumentation tests yet.
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -219,7 +262,9 @@ duration kept, duplicates and tombstones, insertion after a group and after STAR
 and forget, safety aborts and forced apply, unavailable entries), adopt-upstream-order, every row
 of the neighbour table, presence reconciliation, external order adoption, untracked files, the
 m3u8 hash, yt-dlp source-key parsing and NA handling, artist/title heuristics, file name
-sanitising, reorder arithmetic, fast scroller thumb and jump math.
+sanitising, reorder arithmetic, fast scroller thumb and jump math, track and playlist state
+changes, and every per-track use case against fakes (swap from file and its failure paths, revert,
+cover swap, forget, delete, edit, download).
 
 Not covered: anything touching Android. SAF I/O, the yt-dlp process, the service and the UI have
 no automated coverage and have not been run on a device.
@@ -243,7 +288,7 @@ plus a residential IP is the mechanism that actually works.
 
 ### Tags
 
-`TrackActivity` reads embedded artwork with `MediaMetadataRetriever.getEmbeddedPicture()`, so files
+`CoverArtLoader` reads embedded artwork with `MediaMetadataRetriever.getEmbeddedPicture()`, so files
 tagged elsewhere show a cover today. `Swap recording -> From file` clears the standard tags and
 writes `TITLE` and `ARTIST` through `AudioTags`, which wraps the Kaned1as jaudiotagger fork. The
 file is tagged in app cache because the tagger needs a real `File`, then copied into the SAF

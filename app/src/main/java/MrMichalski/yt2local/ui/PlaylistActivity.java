@@ -8,7 +8,6 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -24,10 +23,12 @@ import MrMichalski.yt2local.model.Track;
 import MrMichalski.yt2local.model.TrackState;
 import MrMichalski.yt2local.store.LibraryRegistry;
 import MrMichalski.yt2local.store.PlaylistStore;
+import MrMichalski.yt2local.ui.track.TrackResult;
 import MrMichalski.yt2local.util.Async;
 
 public class PlaylistActivity extends AppCompatActivity
-        implements TrackAdapter.Callbacks, DownloadManager.Listener {
+        implements TrackAdapter.Callbacks, DownloadManager.TrackListener,
+        DownloadManager.QueueListener {
 
     private static final String EXTRA_FOLDER = "folderUri";
     private static final String EXTRA_TREE = "treeUri";
@@ -39,20 +40,11 @@ public class PlaylistActivity extends AppCompatActivity
     private String treeUri;
     @Nullable private Playlist playlist;
 
-    private final ActivityResultLauncher<Intent> trackView = registerForActivityResult(
-            new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (adapter != null && result.getData() != null) {
-                    Intent data = result.getData();
-                    String trackId = data.getStringExtra(TrackActivity.RESULT_TRACK_ID);
-                    String[] changedIds = data.getStringArrayExtra(TrackActivity.RESULT_CHANGED_IDS);
-                    boolean removed = data.getBooleanExtra(TrackActivity.RESULT_REMOVED, false);
-                    int position = data.getIntExtra(TrackActivity.RESULT_POSITION, -1);
-                    if (changedIds != null) {
-                        for (String id : changedIds) adapter.notifyTrackChanged(id);
-                    } else if (trackId != null) {
-                        adapter.notifyTrackChanged(trackId);
-                    }
-                    if (removed) adapter.notifyTrackRemoved(position);
+    private final ActivityResultLauncher<TrackResult.Request> trackView =
+            registerForActivityResult(new TrackResult(), outcome -> {
+                if (adapter != null) {
+                    for (String id : outcome.changedIds) adapter.notifyTrackChanged(id);
+                    if (outcome.removed) adapter.notifyTrackRemoved(outcome.removedPosition);
                 }
                 sizeThumbnailCache();
                 refreshRegistryCounts();
@@ -83,7 +75,8 @@ public class PlaylistActivity extends AppCompatActivity
         binding.list.setLayoutManager(new LinearLayoutManager(this));
         binding.list.getRecycledViewPool().setMaxRecycledViews(0, 40);
 
-        DownloadManager.get(this).addListener(this);
+        DownloadManager.get(this).addTrackListener(this);
+        DownloadManager.get(this).addQueueListener(this);
         load();
     }
 
@@ -91,7 +84,8 @@ public class PlaylistActivity extends AppCompatActivity
     protected void onDestroy() {
         binding.fastScroller.detach();
         binding.list.setAdapter(null);
-        DownloadManager.get(this).removeListener(this);
+        DownloadManager.get(this).removeTrackListener(this);
+        DownloadManager.get(this).removeQueueListener(this);
         DownloadManager.get(this).flushNow();
         super.onDestroy();
     }
@@ -206,7 +200,7 @@ public class PlaylistActivity extends AppCompatActivity
 
     @Override
     public void onTrackClicked(Track track) {
-        trackView.launch(TrackActivity.intent(this, folderUri, track.id));
+        trackView.launch(new TrackResult.Request(folderUri, track.id));
     }
 
     @Override

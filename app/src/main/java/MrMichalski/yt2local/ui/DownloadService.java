@@ -16,9 +16,8 @@ import androidx.core.content.ContextCompat;
 import MrMichalski.yt2local.App;
 import MrMichalski.yt2local.R;
 import MrMichalski.yt2local.engine.DownloadManager;
-import MrMichalski.yt2local.model.TrackState;
 
-public class DownloadService extends Service implements DownloadManager.Listener {
+public class DownloadService extends Service implements DownloadManager.QueueListener {
 
     private static final int NOTIFICATION_ID = 1;
     private static final String ACTION_STOP = "MrMichalski.yt2local.STOP";
@@ -33,7 +32,7 @@ public class DownloadService extends Service implements DownloadManager.Listener
     public void onCreate() {
         super.onCreate();
         manager = DownloadManager.get(this);
-        manager.addListener(this);
+        manager.addQueueListener(this);
     }
 
     @Override
@@ -103,17 +102,8 @@ public class DownloadService extends Service implements DownloadManager.Listener
     }
 
     @Override
-    public void onTrackProgress(String folderUri, String videoId, float percent, long eta) {
-    }
-
-    @Override
-    public void onTrackFinished(String folderUri, String videoId, TrackState state,
-                                @Nullable String error) {
-    }
-
-    @Override
     public void onDestroy() {
-        manager.removeListener(this);
+        manager.removeQueueListener(this);
         manager.flushNow();
         super.onDestroy();
     }
